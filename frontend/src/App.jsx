@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import ChartPanel from './ChartPanel.jsx';
+import {ReplayTicket} from './Ticket.jsx';
 import OrderPanel from './OrderPanel.jsx';
 import ResearchPanel from './ResearchPanel.jsx';
 
+import DataTools from './DataTools.jsx';
 import Live from './Live.jsx';
 import {TF_MILLISECONDS} from './ghostScenario.js';
 const TFS=Object.keys(TF_MILLISECONDS).sort((a,b)=>TF_MILLISECONDS[a]-TF_MILLISECONDS[b]);
@@ -136,7 +138,7 @@ function Replay({mode}) {
         if(initial && active){
           const created=await post('/api/sessions',{dataset_id:initial.id,start:'random',strict:!initial.is_demo});
           if(!active)return;
-          localStorage.setItem('crl-session',created.id);
+          localStorage.setItem('crl-session',created.id);localStorage.setItem('start:'+created.id,created.clock_ms);
           setSelected(initial.id);setSession(created);
           const payload=await api(`/api/sessions/${created.id}/candles?tf=1h`);
           setCandles(payload.candles);
@@ -155,11 +157,20 @@ function Replay({mode}) {
   const openReplay=async(datasetId,start)=>{
     play(false);
     const created=await post('/api/sessions',{dataset_id:datasetId,start,strict,
-      ...(start==='timestamp'?{clock_ms:Date.parse(clock+'Z')}:{})});
+      ...(typeof start==='number'?{clock_ms:start}:start==='timestamp'?{clock_ms:Date.parse(clock+'Z')}:{})});
     await refreshSession(created.id,'1h');
-    localStorage.setItem('crl-session',created.id);
+    localStorage.setItem('crl-session',created.id);localStorage.setItem('start:'+created.id,created.clock_ms);
     location.hash='/replay';setSelected(datasetId);setTf('1h');setDrawingMode(null);setSelectedDrawing(null);
   };
+
+  const resume=id=>run(async()=>{
+    play(false);
+    const interval=localStorage.getItem('crl-tf:'+id)||'1h';
+    const state=await refreshSession(id,interval);
+    localStorage.setItem('crl-session',id);
+    setSelected(state.dataset_id);setTf(interval);setDrawingMode(null);setSelectedDrawing(null);
+    location.hash='/replay';
+  });
 
   const newSession=(datasetId=selected,start='random')=>run(async()=>{
     setSyncStatus('');
@@ -260,7 +271,6 @@ function Replay({mode}) {
     if(!response.ok)throw new Error(result.error||'Import failed');
     await refreshDatasets();
     setSelected(result.id);
-    location.hash='/replay';
     setUpload(null);
   });
 
@@ -306,11 +316,13 @@ function Replay({mode}) {
           <button disabled={busy} onClick={importFile}>Import</button>
         </div>
         <p>After selecting a dataset, press <strong>New replay</strong> to start a new session.</p>
+        <DataTools symbol={symbol} resume={resume} create={newSession} session={session} busy={busy}
+          refresh={async id=>{await refreshDatasets();setSelected(id)}}/>
       </section>}
       {mode==='research'&&session&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
         timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session.dataset_id)?.is_demo)}
         activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
-      {mode!=='research'&&<section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>
+      {mode==='replay'&&<section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>
         <div className="toolbar">
           <div className="instrument">
             {blind?<span>ASSET X</span>:<select aria-label="Symbol" disabled={busy} value={session?.dataset_id||''}
@@ -348,6 +360,7 @@ function Replay({mode}) {
               drawing={activePlan} onUpdateDrawing={updateDrawing} onExecuteDrawing={placeFromDrawing}
               markPrice={candles.at(-1)?.close}/>:
               <button onClick={()=>setShowOrders(true)}>Show trade controls</button>}
+            {session?.strict&&<ReplayTicket key={session.id} session={session} price={candles.at(-1)?.close} busy={busy} tf={tf}/>}
           </aside>
           <aside className="sideinfo">
             <div className="small-label">REPLAY CLOCK</div>

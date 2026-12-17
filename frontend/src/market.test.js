@@ -14,3 +14,12 @@ test('VWMA matches selected price and volume windows',()=>{
  const bars=Array.from({length:30},(_,i)=>({time:i*60000,close:i,volume:i+1}));
  assert.equal(calculateIndicator('vwma',bars,{length:2}).series[0].points.at(-1).value,(28*29+29*30)/59);
 });
+import {aggregateClosed,check} from './conditions.js';
+test('higher timeframe excludes partial buckets and gaps and triggers once on crossing',()=>{
+ const bars=Array.from({length:21},(_,i)=>({time:60000*i,open:10,high:12,low:9,close:i===20?12:10,volume:2,complete:true}));
+ assert.equal(aggregateClosed(bars,'1m','10m').length,2);
+ assert.equal(aggregateClosed(bars.slice(1),'1m','10m').length,1);
+ assert.throws(()=>aggregateClosed(bars,'15m','7m'));
+ assert.ok(check({direction:'cross above',level:11},bars,'1m'));
+ assert.ok(!check({direction:'above',level:11},[...bars.slice(0,-1),{...bars.at(-1),complete:false}],'1m'));
+});

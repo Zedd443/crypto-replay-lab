@@ -161,6 +161,40 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
                     ((dataset_id,i,r["ts"],r["open"],r["high"],r["low"],r["close"],r["volume"])
                      for i,r in enumerate(rows)))
 
+    @app.get("/api/archive/<symbol>/<date>")
+    def archive(symbol,date):
+        if not re.fullmatch(r"[A-Z0-9]{2,20}USDT",symbol) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",date):
+            return jsonify({"error":"Invalid USDT contract or date"}),400
+        try:
+            start = datetime.strptime(date,"%Y-%m-%d").replace(tzinfo=timezone.utc)
+            if start.date() >= datetime.now(timezone.utc).date():
+                raise ValueError("Use a completed UTC day")
+            name = f"{symbol}-1m-{date}.zip"
+            url = f"https://data.binance.vision/data/futures/um/daily/klines/{symbol}/1m/{name}"
+            with binance_source.urlopen(url,timeout=15) as stream:
+                raw = stream.read(1024*1024+1)
+            if len(raw)>1024*1024:
+                raise ValueError("Unexpected archive size")
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                member = z.getinfo(name[:-4]+".csv")
+                if member.file_size>1024*1024:
+                    raise ValueError("Unexpected CSV size")
+                data = z.read(member)
+            return app.response_class(data,mimetype="text/csv")
+        except (ValueError,OSError,KeyError,zipfile.BadZipFile,RuntimeError):
+            return jsonify({"error":f"Binance archive unavailable for {symbol} on {date}"}),502
+
+    @app.get("/api/sessions")
+    def sessions():
+        rows = db().execute("""
+            SELECT s.id,d.symbol,c.ts+d.base_ms AS clock_ms,
+                   EXISTS(SELECT 1 FROM strict_sessions WHERE id=s.id) AS strict
+            FROM sessions s JOIN datasets d ON s.dataset_id=d.id
+            JOIN candles c ON c.dataset_id=s.dataset_id AND c.seq=s.cursor
+            ORDER BY s.created_at DESC
+        """)
+        return jsonify([dict(r) for r in rows])
+
     @app.post("/api/datasets/import")
     def import_dataset():
         file = request.files.get("file")
@@ -332,6 +366,22 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             return jsonify({"error":"Session changed in another window. Refresh."}),409
         db().commit()
         return jsonify(snapshot(session_row(session_id)))
+
+    @app.get("/api/sessions/<session_id>/observations")
+    def observations(session_id):
+        state = session_row(session_id)
+        if state is None:
+            return jsonify({"error":"session not found"}),404
+        after = request.args.get("after",type=int)
+        until = request.args.get("until",type=int)
+        if not state["strict"] or after is None or until is None or not 0 <= after < until <= snapshot(state)["clock_ms"]:
+            return jsonify({"error":"Expected a visible strict replay range"}),400
+        width = state["base_ms"]
+        rows = db().execute("""
+            SELECT ts+? AS time,open,high,low,close FROM candles
+            WHERE dataset_id=? AND seq<=? AND ts>? AND ts<=? ORDER BY ts LIMIT 5000
+        """,(width,state["dataset_id"],state["cursor"],after-width,until-width))
+        return jsonify([dict(r) for r in rows])
 
     @app.get("/api/sessions/<session_id>/candles")
     def candles(session_id):

@@ -1,4 +1,9 @@
 import React,{useState,useEffect,useRef} from 'react';
+import {check} from './conditions.js';
+import {TF_MILLISECONDS as width} from './ghostScenario.js';
+import {INDICATORS} from './indicators.js';
+import Ticket,{useBook} from './Ticket.jsx';
+import {consume} from './paper.js';
 import ChartPanel from './ChartPanel.jsx';
 import {connect,history,intervals,keyOf} from './market.js';
 import {calculateIndicator} from './indicators.js';
@@ -14,6 +19,7 @@ export default function Live(){
   const [tf,setTf]=useSaved('um-tf','15m');
   const [watch,setWatch]=useSaved('um-list',['BTCUSDT','ETHUSDT','SOLUSDT']);
   const [results,setResults]=useState({});
+  const [scanId,study]=useSaved('um-scanner','rsi');
   const [scanning,scan]=useState(false);
   const [rail,toggle]=useSaved('um-rail',true);
   const input=useRef();
@@ -29,9 +35,9 @@ export default function Live(){
     if(scanning)(async()=>{
       for(const name of watch){
         try{
-          const bars=(await history(name,tf,c.signal,50)).filter(b=>b.complete);
-          const value=calculateIndicator('rsi',bars).series[0].points.at(-1)?.value;
-          if(!c.signal.aborted)setResults(r=>({...r,[name]:value?.toFixed(1)??'—'}));
+          const bars=(await history(name,tf,c.signal,99)).filter(b=>b.complete);
+          const value=calculateIndicator(scanId,bars).series[0].points.findLast(p=>p.time===bars.at(-1)?.time/1000)?.value;
+          if(!c.signal.aborted)setResults(r=>({...r,[name]:value?.toPrecision(5)??'—'}));
         }catch(err){
           if(c.signal.aborted)return;
           setResults(r=>({...r,[name]:'Offline'}));
@@ -41,7 +47,7 @@ export default function Live(){
       if(!c.signal.aborted)scan(false);
     })();
     return ()=>c.abort();
-  },[watch,tf,scanning]);
+  },[watch,tf,scanning,scanId]);
   return <main className="workspace">
     <div className="toolbar">
       <form onSubmit={e=>{
@@ -54,29 +60,29 @@ export default function Live(){
       <button className="toolbar-right" onClick={()=>toggle(!rail)}>{rail?'Hide panel':'Watch & trade'}</button>
     </div>
     <Market key={keyOf(symbol,tf)} symbol={symbol} tf={tf} rail={rail}>
-      <div className="rail-heading"><strong>Watchlist</strong><button disabled={scanning} onClick={()=>scan(true)}>{scanning?'Scanning…':'Scan RSI 14'}</button></div>
+      <div className="rail-heading"><strong>Watchlist</strong><button disabled={scanning} onClick={()=>scan(true)}>{scanning?'Scanning…':'Scan'}</button></div>
+      <select style={{width:'100%'}} aria-label="Scanner study" value={scanId} onChange={e=>study(e.target.value)}>
+        {INDICATORS.filter(x=>x[2]!=='marker').map(([id,title])=><option key={id} value={id}>{title}</option>)}
+      </select>
       {[...watch].sort((a,b)=>(+results[b]||0)-(+results[a]||0)).map(name=><div className="ticker" key={name}>
         <button className={symbol===name?'active':''} onClick={()=>pick(name)}>{name}</button>
         <span>{results[name]}</span><button aria-label={'Remove '+name} onClick={()=>setWatch(watch.filter(x=>x!==name))}>Remove</button></div>)}
     </Market>
   </main>;
 }
-function settle(p,price,time,reason){
-  const gross=(price-p.entry_price)*p.quantity*(p.side==='long'?1:-1);
-  const fees=(price+p.entry_price)*p.quantity*p.bps/10000;
-  return {...p,status:'closed',exit_ms:time,exit_price:price,exit_reason:reason,gross,fees,pnl:gross-fees};
-}
 function Market({symbol,tf,rail,children}){
   const key=keyOf(symbol,tf);
   const [{bars,status,error,lastUpdate},publish]=useState({bars:[],status:'Offline'});
   const [drawings,save]=useSaved(key+':objects',[]);
-  const [orders,trade]=useSaved(key+':paper',[]);
+  const [orders,trade]=useBook(key+':paper');
   const [rule,setRule]=useSaved(key+':alert',null);
   const [events,log]=useSaved(key+':events',[]);
   const [mode,tool]=useState(null),[selected,select]=useState(null);
   const [full,expand]=useState(false);
-  const [quantity,qty]=useState('0.01'),[sl,stop]=useState('1'),[tp,take]=useState('2'),[fee,bps]=useState('5');
   const [level,edit]=useState(''),[direction,choose]=useState('above');
+  const [higher,combine]=useState(''),[join,logic]=useState('AND');
+  const line=drawings.find(d=>d.id===selected&&d.kind==='trendline');
+  const noLevel=['EMA cross','trend break'].includes(direction);
   const stacks=useRef({past:[],future:[]});
   const change=next=>{stacks.current.past=[...stacks.current.past.slice(-39),drawings];stacks.current.future=[];save(next)};
   const alert=useRef(rule);alert.current=rule;
@@ -90,33 +96,20 @@ function Market({symbol,tf,rail,children}){
     document.addEventListener('keydown',undo);
     return ()=>document.removeEventListener('keydown',undo);
   },[drawings]);
-  useEffect(()=>connect(symbol,tf,publish,(bar,previous,time)=>{
+  useEffect(()=>connect(symbol,tf,publish,(bar,previous,time,rows)=>{
     const r=alert.current;
     if(bar.complete&&r&&time>r.created&&bar.time>r.last&&
-       (r.direction==='above'?bar.close>r.level:bar.close<r.level)){
+       time-(r.fired||0)>=(r.cooldown||0)*1000&&check(r,rows,tf)){
       const event=symbol+' '+tf+' closed '+r.direction+' '+r.level+' at '+bar.close;
-      alert.current={...r,last:bar.time};setRule(alert.current);
+      alert.current={...r,last:bar.time,fired:time};setRule(alert.current);
       log(old=>[new Date(time).toISOString()+' '+event,...old].slice(0,50));
       if(r.notify&&window.Notification?.permission==='granted')try{new Notification(event)}catch{}
     }
-    trade(old=>{
-      const p=old.at(-1);
-      if(p?.status!=='open'||p.entry_ms>=time)return old;
-      const sign=p.side==='long'?1:-1;
-      const reason=sign*(bar.close-p.stop_loss)<=0?'sl':sign*(bar.close-p.take_profit)>=0?'tp':null;
-      return reason?[...old.slice(0,-1),settle(p,bar.close,time,reason)]:old;
-    });
+    trade(old=>consume(old,[{open:bar.close,high:bar.close,low:bar.close,time}]));
   }),[symbol,tf]);
   const last=bars.at(-1),price=last?.close,live=status==='Live';
   const fresh=()=>live&&Date.now()-lastUpdate<15000;
   const active=orders.at(-1)?.status==='open'?orders.at(-1):null;
-  const valid=live&&+quantity>0&&+sl>0&&+tp>0&&+sl<100&&+tp<100&&fee!==''&&+fee>=0&&+fee<10000&&Number.isFinite(price*quantity);
-  function place(side){
-    if(!valid||!fresh()||active)return;
-    const sign=side==='long'?1:-1;
-    trade([...orders,{id:crypto.randomUUID(),mode:'bracket',side,status:'open',quantity:+quantity,bps:+fee,
-      entry_price:price,entry_ms:Date.now(),stop_loss:price*(1-sign*sl/100),take_profit:price*(1+sign*tp/100)}]);
-  }
   return <section className="panel chart-shell" data-fullscreen={full?'window':undefined}>
     <div className="quote" role="status"><strong>{symbol} · USDⓈ-M</strong>
       <span className={live?'ok':'warning'}>{status} {error}</span>
@@ -136,23 +129,23 @@ function Market({symbol,tf,rail,children}){
         <div className="waiting">{status==='Offline'?'No cached candles. Try another symbol or open Replay.':'Loading Binance history…'}</div>}
       {rail&&<aside className="trade-rail market">{children}
         <h3>Close alert</h3>
-        {rule?<button onClick={()=>setRule(null)}>Remove · {rule.direction} {rule.level}</button>:<form onSubmit={async e=>{
-          e.preventDefault();const notify=e.target.elements.desktop.checked;
+        {rule?<button onClick={()=>setRule(null)}>Remove · {rule.direction} {rule.level} {rule.higher&&rule.join+' '+rule.higher+' RSI > 50'}</button>:<form onSubmit={async e=>{
+          e.preventDefault();const notify=e.target.elements.desktop.checked,cooldown=+e.target.elements.cooldown.value;
           if(notify&&window.Notification)await Notification.requestPermission().catch(()=>{});
-          setRule({direction,level:+level,created:Date.now(),last:0,notify});
-        }}><select value={direction} onChange={e=>choose(e.target.value)}><option>above</option><option>below</option></select>
-          <input aria-label="Alert level" required type="number" step="any" min="0" value={level} placeholder="Price" onChange={e=>edit(e.target.value)}/>
-          <label><input name="desktop" type="checkbox"/> Desktop</label> <button disabled={!(+level>0)}>Set alert</button></form>}
+          setRule({direction,level:noLevel?'':+level,created:Date.now(),last:0,notify,cooldown,higher,join,line});
+        }}><select value={direction} onChange={e=>choose(e.target.value)}>{['above','below','cross above','cross below','volume above','ATR above','RSI above','EMA cross','trend break'].map(x=><option key={x}>{x}</option>)}</select>
+          {!noLevel&&<input aria-label="Alert level" required type="number" step="any" min="0" value={level} placeholder="Price" onChange={e=>edit(e.target.value)}/>}
+          {direction==='trend break'&&<p>{line?'Selected trendline snapshot':'Select a trendline on the chart.'}</p>}
+          <label>Cooldown s <input name="cooldown" type="number" min="0" defaultValue="0"/></label>
+          <select value={higher} aria-label="Higher interval confirmation" onChange={e=>combine(e.target.value)}>
+            <option value="">No second condition</option>{intervals.filter(t=>width[t]>width[tf]&&width[t]%width[tf]===0&&width[t]/width[tf]<=30).map(t=>
+              <option key={t} value={t}>{t} RSI above 50</option>)}
+          </select>
+          {higher&&<select aria-label="Rule logic" value={join} onChange={e=>logic(e.target.value)}><option>AND</option><option>OR</option></select>}
+          <label><input name="desktop" type="checkbox"/> Desktop</label> <button disabled={noLevel?direction==='trend break'&&!line:!(+level>0)}>Set alert</button></form>}
         <p>Alerts and paper fills run only on this active live chart.</p>
         {events.map(x=><p key={x}>{x}</p>)}
-        <h3>Paper · {tf}</h3>
-        {active?<><p>{active.side} {active.quantity} @ {fmt(active.entry_price)}</p>
-          <button disabled={!live} onClick={()=>fresh()&&trade([...orders.slice(0,-1),settle(active,price,Date.now(),'manual')])}>Close position</button></>:
-          <><div className="ticket">{[['Quantity',quantity,qty],['Stop %',sl,stop],['Target %',tp,take],['Fee bps / side',fee,bps]].map(([label,value,set])=>
-            <label key={label}>{label}<input type="number" step="any" value={value} onChange={e=>set(e.target.value)}/></label>)}</div>
-          <p>Observed price · {valid?'Risk '+fmt(price*quantity*sl/100)+' USDT · '+fmt(tp/sl)+' R before fees':'Waiting for valid inputs and live price'}</p>
-          <button disabled={!valid} className="accent" onClick={()=>place('long')}>Long</button> <button disabled={!valid} onClick={()=>place('short')}>Short</button></>}
-        {orders.filter(p=>p.status==='closed').reverse().map(p=><p key={p.id}>{p.side} · {p.exit_reason} · gross {fmt(p.gross)} · fees {fmt(p.fees)} · net {fmt(p.pnl)}</p>)}
+        <Ticket orders={orders} trade={trade} price={price} tf={tf} ready={live} fresh={fresh}/>
       </aside>}
     </div>
   </section>;

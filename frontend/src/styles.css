@@ -545,3 +545,4 @@ button.accent:hover:not(:disabled){background:#348cf5}
 .app .chart-view-tools select[aria-label="Chart type"]{min-width:95px}
 }
 .evaluation{padding:12px;font-size:13px;color:#c0d0e4}.evaluation input{width:80px}.evaluation select{max-width:70vw}
+.ticket select{display:block;width:100%}.market summary{cursor:pointer;font-size:13px;padding:12px 0;color:#99c2ff}.market button{margin:2px 0}

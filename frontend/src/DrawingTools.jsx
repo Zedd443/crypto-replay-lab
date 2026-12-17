@@ -34,7 +34,8 @@ function ToolIcon({kind}){
 const storageKey='crl-drawing-favorites';
 const initialFavorites=['horizontal','horizontal_ray','trendline','polyline','rectangle','fib','ghost_feed','long','short'];
 
-export default function DrawingTools({open,onOpen,mode,disabled,onSelect,onTrade}){
+export default function DrawingTools({strict,open,onOpen,mode,disabled,onSelect,onTrade}){
+  const tools=DRAWING_TOOLS.filter(t=>!strict||t.id!=='ghost_feed');
   const menu=useRef(null);
   const bar=useRef(null);
   const grab=useRef(null);
@@ -65,7 +66,7 @@ export default function DrawingTools({open,onOpen,mode,disabled,onSelect,onTrade
       }
       if(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat||
         event.target.closest?.('input,select,textarea,[contenteditable=true]')||disabled)return;
-      const tool=DRAWING_TOOLS.find(item=>item.key===event.key.toUpperCase());
+      const tool=tools.find(item=>item.key===event.key.toUpperCase());
       if(tool){event.preventDefault();choose(tool);}
     };
     const outside=event=>{
@@ -97,8 +98,8 @@ export default function DrawingTools({open,onOpen,mode,disabled,onSelect,onTrade
       y:state.offset.y+clamp(event.clientY-state.y,state.minY,state.maxY),
     });
   };
-  const active=DRAWING_TOOLS.find(tool=>tool.id===(mode==='long_position'?'long':mode==='short_position'?'short':mode));
-  const pinned=DRAWING_TOOLS.filter(tool=>favorites.includes(tool.id));
+  const active=tools.find(tool=>tool.id===(mode==='long_position'?'long':mode==='short_position'?'short':mode));
+  const pinned=tools.filter(tool=>favorites.includes(tool.id));
   return <>
     <div className="drawing-picker" ref={menu}>
       <button type="button" aria-controls="drawing-tool-menu" aria-expanded={open}
@@ -108,7 +109,7 @@ export default function DrawingTools({open,onOpen,mode,disabled,onSelect,onTrade
       {open&&<div id="drawing-tool-menu" className="drawing-tool-menu" aria-label="Drawing tool choices">
         {['Lines','Shapes','Forecast','Paper trading'].map(group=><section key={group} aria-label={group}>
           <h3>{group}</h3>
-          {DRAWING_TOOLS.filter(tool=>tool.group===group).map(tool=><div className="drawing-tool-option" key={tool.id}>
+          {tools.filter(tool=>tool.group===group).map(tool=><div className="drawing-tool-option" key={tool.id}>
             <button type="button" disabled={disabled} aria-pressed={mode===(tool.id==='long'?'long_position':tool.id==='short'?'short_position':tool.id)} onClick={()=>choose(tool)}>
               <ToolIcon kind={tool.id}/>{tool.label}<kbd>Alt+{tool.key}</kbd>
             </button>

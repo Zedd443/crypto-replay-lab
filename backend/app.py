@@ -42,7 +42,7 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             conn.close()
 
     def session_row(session_id):
-        row = db().execute("SELECT s.*, d.base_ms FROM sessions s JOIN datasets d ON d.id=s.dataset_id WHERE s.id=?", (session_id,)).fetchone()
+        row = db().execute("SELECT s.*, d.base_ms, EXISTS(SELECT 1 FROM strict_sessions WHERE id=s.id) AS strict FROM sessions s JOIN datasets d ON d.id=s.dataset_id WHERE s.id=?", (session_id,)).fetchone()
         if row is None:
             return None
         return row
@@ -55,7 +55,7 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         total = db().execute(
             "SELECT COUNT(*) AS n FROM candles WHERE dataset_id=?",(row["dataset_id"],)
         ).fetchone()["n"]
-        return {"id":row["id"],"dataset_id":row["dataset_id"],"cursor":row["cursor"],
+        return {"strict":bool(row["strict"]),"id":row["id"],"dataset_id":row["dataset_id"],"cursor":row["cursor"],
                 "max_seen_cursor":row["max_seen_cursor"],"contaminated":bool(row["contaminated"]),
                 "timeframe":row["timeframe"],"clock_ms":time_row["ts"]+row["base_ms"],"total":total,
                 "base_ms":row["base_ms"]}
@@ -64,7 +64,17 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         path = Path(app.config["DB_PATH"])
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = db()
+        if path.stat().st_size and not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='strict_sessions'"
+        ).fetchone():
+            backup = path.with_name(path.name + ".pre-strict-" + uuid.uuid4().hex + ".sqlite3")
+            target = sqlite3.connect(backup)
+            try:
+                conn.backup(target)
+            finally:
+                target.close()
         conn.executescript("""
+        CREATE TABLE IF NOT EXISTS strict_sessions (id TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS datasets (
             id TEXT PRIMARY KEY, symbol TEXT NOT NULL, is_demo INTEGER NOT NULL,
             gap_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
@@ -221,7 +231,14 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         count = db().execute("SELECT COUNT(*) AS n FROM candles WHERE dataset_id=?", (dataset_id,)).fetchone()["n"]
         if count < 2: return jsonify({"error":"dataset not found"}),404
         try:
-            if payload.get("start") == "latest":
+            if "clock_ms" in payload:
+                ts = int(payload["clock_ms"]) - dataset["base_ms"]
+                match = db().execute("SELECT seq FROM candles WHERE dataset_id=? AND ts<=? ORDER BY ts DESC LIMIT 1",
+                                     (dataset_id,ts)).fetchone()
+                if not match or ts >= db().execute("SELECT MAX(ts) FROM candles WHERE dataset_id=?", (dataset_id,)).fetchone()[0]+dataset["base_ms"]:
+                    return jsonify({"error":"Choose a UTC close inside the dataset"}),400
+                cursor = match["seq"]
+            elif payload.get("start") == "latest":
                 cursor = count - 1
             elif payload.get("start") == "random":
                 weekly = db().execute(
@@ -240,6 +257,8 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         session_id = str(uuid.uuid4())
         db().execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
                      (session_id,dataset_id,cursor,cursor,0,"1h",datetime.now(timezone.utc).isoformat()))
+        if payload.get("strict") is True:
+            db().execute("INSERT INTO strict_sessions VALUES (?)",(session_id,))
         db().commit()
         return jsonify(snapshot(session_row(session_id))),201
 
@@ -280,6 +299,8 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         payload = request.get_json(silent=True) or {}
         try: amount = int(payload.get("amount",1))
         except (TypeError,ValueError):return jsonify({"error":"invalid amount"}),400
+        if row["strict"] and amount < 0:
+            return jsonify({"error":"Strict replay is forward only. Start a separate run."}),409
         if abs(amount)>1440 or amount==0:return jsonify({"error":"amount must be between -1440 and 1440, excluding 0"}),400
         count = db().execute("SELECT COUNT(*) AS n FROM candles WHERE dataset_id=?",(row["dataset_id"],)).fetchone()["n"]
         tf = payload.get("timeframe")
@@ -306,8 +327,9 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
                 cursor=max(0,min(row["cursor"]-1,prevbar["seq"] if prevbar else 0))
         max_seen = max(row["max_seen_cursor"],cursor)
         contaminated = int(bool(row["contaminated"]) or cursor < row["max_seen_cursor"])
-        db().execute("UPDATE sessions SET cursor=?,max_seen_cursor=?,contaminated=? WHERE id=?",
-                     (cursor,max_seen,contaminated,session_id))
+        if not db().execute("UPDATE sessions SET cursor=?,max_seen_cursor=?,contaminated=? WHERE id=? AND cursor=?",
+                            (cursor,max_seen,contaminated,session_id,row["cursor"])).rowcount:
+            return jsonify({"error":"Session changed in another window. Refresh."}),409
         db().commit()
         return jsonify(snapshot(session_row(session_id)))
 
@@ -320,15 +342,24 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         if tf not in TF_MS or TF_MS[tf] < base_ms or TF_MS[tf] % base_ms:
             return jsonify({"error":"unsupported timeframe for dataset interval"}),400
         # Fetch only bars up to replay cursor. Never query an unobserved future candle.
+        width = TF_MS[tf] // base_ms
+        first = max(0,row["cursor"] + 1 - 1201 * width)
         visible = db().execute(
-            "SELECT ts,open,high,low,close,volume FROM candles WHERE dataset_id=? AND seq<=? ORDER BY seq",
-            (row["dataset_id"],row["cursor"])
+            "SELECT ts,open,high,low,close,volume FROM candles WHERE dataset_id=? AND seq BETWEEN ? AND ? ORDER BY seq",
+            (row["dataset_id"],first,row["cursor"])
         ).fetchall()
         clock = visible[-1]["ts"]+base_ms
         aggregated = aggregate([dict(r) for r in visible],tf,clock,base_ms)
-        # Limit response size, but aggregate from the full visible history first.
+        total = len(aggregated)
+        if first:
+            offset = THREE_DAYS_MS if tf=="1w" else 0
+            if width == 1:
+                total = row["cursor"]+1
+            else:
+                total = db().execute("SELECT COUNT(DISTINCT (ts+?)/?) FROM candles WHERE dataset_id=? AND seq<=?",
+                                     (offset,TF_MS[tf],row["dataset_id"],row["cursor"])).fetchone()[0]
         return jsonify({"timeframe":tf,"clock_ms":clock,"candles":aggregated[-1200:],
-                        "total_visible":len(aggregated),"truncated":len(aggregated)>1200})
+                        "total_visible":total,"truncated":total>1200})
 
     @app.get("/api/sessions/<session_id>/drawings")
     def list_drawings(session_id):
@@ -387,6 +418,8 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         payload = request.get_json(silent=True) or {}
         try:
             kind = payload.get("kind","horizontal")
+            if row["strict"] and kind == "ghost_feed":
+                return jsonify({"error":"Ghost drawings unavailable in strict mode"}),409
             tf = payload.get("timeframe","1h")
             price = float(payload["price"])
             if kind not in ("horizontal", "trendline", "polyline", "horizontal_ray", "vertical", "rectangle", "fib", "ghost_feed", "long_position", "short_position") or tf not in TF_MS or not (0 < price < 1e12):

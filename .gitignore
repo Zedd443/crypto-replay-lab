@@ -12,3 +12,4 @@ frontend/dist/
 .env.*
 !.env.example
 .DS_Store
+frontend/test-results/

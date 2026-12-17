@@ -8,7 +8,7 @@ import {FIB_LEVELS} from './research.js';
 import {futureSlots} from './ghostScenario.js';
 import {archivedDrawingIds,visibleChartDrawings,visibleTradeMarkers} from './drawingLayers.js';
 
-export default function ChartPanel({ candles, timeframe, sessionId, drawings, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
+export default function ChartPanel({ strict, candles, timeframe, sessionId, drawings, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
   selectedDrawing, onSelectDrawing, orders=[], onSignalSelection }) {
   const rootRef = useRef(null);
   const chartRef = useRef(null);
@@ -28,6 +28,7 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
   const indicatorSeries = useRef(new Map());
   const indicatorMarkers = useRef(null);
   const displayedRef = useRef({key:null,length:0,last:null});
+  const [query,search]=React.useState("");
   const [indicatorMenu,setIndicatorMenu] = React.useState(false);
   const [enabled,setEnabled] = React.useState(()=>{
     try{return JSON.parse(localStorage.getItem('crl-enabled-indicators')||'["ema"]');}catch{return ['ema'];}
@@ -97,7 +98,10 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
       const el=event.target;
       if(el?.closest?.('input,textarea,select,[contenteditable="true"]')||
         event.ctrlKey||event.metaKey||event.altKey)return;
+      if(event.key==='i')setIndicatorMenu(v=>!v);
+      if(!busy&&sessionId&&['t','h','f'].includes(event.key))onDrawingMode({t:'trendline',h:'horizontal',f:'fib'}[event.key]);
       if(event.key==='Escape'){
+        setIndicatorMenu(false);setDrawingListOpen(false);
         if(drawingModeRef.current==='polyline'){
           cancelPolyline.current?.();event.preventDefault();return;
         }
@@ -166,6 +170,7 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
     // Ghost Feed is rendered as an editable drawing, separate from market OHLCV.
     chartRef.current=chart;
+    displayedRef.current={key:null,length:0,last:null};
     candleSeriesRef.current=series;
     volumeSeriesRef.current=volume;
     indicatorMarkers.current=createSeriesMarkers(series,[]);
@@ -341,7 +346,8 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
     }));
     // Whitespace is part of the chart time grid, not real future OHLCV data.
     // This grants drawing anchors and timeToCoordinate positions past the replay frontier.
-    const slots=futureSlots(candles.at(-1)?.time,timeframe).map(t=>({time:t/1000}));
+    const streaming=sessionId?.startsWith("binance:");
+    const slots=streaming?[]:futureSlots(candles.at(-1)?.time,timeframe).map(t=>({time:t/1000}));
     const chartData=[...ohlc,...slots];
     const volumeBars=candles.map(c=>({
       time:c.time/1000,value:c.volume,color:c.close>=c.open?'#286c61':'#784448'
@@ -352,8 +358,11 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
       localStorage.setItem('crl-view:'+prev.key,JSON.stringify(visible));
     }catch{/* storage disabled */}
     const last=ohlc.at(-1)?.time??null;
-    displayedRef.current={key,length:ohlc.length,last};
+    displayedRef.current={key,length:ohlc.length,last,first:candles[0]};
     // Cannot use incremental series.update after a trailing future whitespace grid.
+    if(streaming&&last&&prev.key===key&&prev.first===candles[0]&&prev.last===last){
+      series.update(ohlc.at(-1));vol.update(volumeBars.at(-1));return;
+    }
     series.setData(chartData);vol.setData(volumeBars);
     if(prev.key!==key){
       let saved=null;
@@ -361,6 +370,9 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
       if(saved&&Number.isFinite(saved.from)&&Number.isFinite(saved.to)){
         scale.setVisibleLogicalRange(saved);
       }else showRecent(chart,candles.length,hasOpenPosition);
+    }else if(visible&&visible.to>=prev.length-1&&last!==prev.last){
+      const shift=ohlc.length-prev.length;
+      scale.setVisibleLogicalRange({from:visible.from+shift,to:visible.to+shift});
     }else if(visible&&Number.isFinite(visible.from)&&Number.isFinite(visible.to)){
       scale.setVisibleLogicalRange(visible);
     }
@@ -515,7 +527,7 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
         ...draftShape,ghost_range:ghostRange,ghost_variance:ghostVariance,timeframe
       }:draftShape} selected={selectedDrawing} onSelect={setSelectedDrawing} orders={orders}
       onEdit={onUpdateDrawing} disabled={busy||positionLocked}/>}
-    <DrawingTools open={toolMenu} onOpen={showToolMenu} mode={drawingMode}
+    <DrawingTools strict={strict} open={toolMenu} onOpen={showToolMenu} mode={drawingMode}
       disabled={busy||!sessionId} onSelect={onDrawingMode} onTrade={onTradeShortcut}/>
     <div className="chart-drawing-tools" aria-label="Chart options">
       <button type="button" className={'chart-history-toggle'+(showClosedMarkers?' active':'')}
@@ -535,7 +547,8 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
       <button aria-expanded={indicatorMenu} aria-controls="chart-indicators"
         onClick={()=>{setIndicatorMenu(open=>!open);setDrawingListOpen(false);setToolMenu(false);}}>Indicators ({enabled.length})</button>
       {indicatorMenu&&<section id="chart-indicators" className="chart-drawing-list indicator-list" aria-label="Indicators">
-        {INDICATORS.map(([id,label,kind])=><div key={id} className="indicator-entry">
+        <input placeholder="Search studies" aria-label="Search studies" value={query} onChange={e=>search(e.target.value)}/>
+        {INDICATORS.filter(row=>row.join(' ').toLowerCase().includes(query.toLowerCase())).map(([id,label,kind])=><div key={id} className="indicator-entry">
           <label><input type="checkbox" checked={enabled.includes(id)} onChange={()=>toggleIndicator(id,kind)}/>
           {label}</label>
           {enabled.includes(id)&&<div className="indicator-params">{(INDICATOR_SETTINGS[id]||[]).map(
@@ -605,6 +618,18 @@ export default function ChartPanel({ candles, timeframe, sessionId, drawings, dr
       <span>Click point 1, move cursor and click point 2. Hypothetical candles only.</span>
     </div>}
     <div className="chart-view-tools">
+      <button onClick={()=>{
+        const a=document.createElement('a');a.download='chart.png';a.href=chartRef.current.takeScreenshot().toDataURL();a.click();
+      }}>PNG</button>
+      <button onClick={()=>{
+        const a=document.createElement('a');a.download='candles.csv';
+        const cols=['time','open','high','low','close','volume','complete'];
+        a.href=URL.createObjectURL(new Blob([[cols.join(','),...candles.map(c=>cols.map(k=>c[k]).join(','))].join('\n')]));
+        a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+      }}>CSV</button>
+      <select aria-label="Price scale" onChange={e=>chartRef.current.priceScale('right').applyOptions({mode:+e.target.value,autoScale:true})}>
+        <option value="0">Linear</option><option value="1">Log</option><option value="2">%</option>
+      </select>
       <button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button>
       <button onClick={reset}>Reset</button>
       <button aria-pressed={fullscreen} onClick={onToggleFullscreen}>

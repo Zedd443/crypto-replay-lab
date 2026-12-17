@@ -1,6 +1,6 @@
 /** Hypothetical manual scenario: NEVER use this as replay evidence or an indicator input. */
 export const TF_MILLISECONDS={
-  '1m':60000,'5m':300000,'15m':900000,'30m':1800000,
+  '7m':420000,'10m':600000,'45m':2700000,'2h':7200000,'8h':28800000,'1m':60000,'5m':300000,'15m':900000,'30m':1800000,
   '1h':3600000,'4h':14400000,'1d':86400000,'1w':604800000
 };
 export const FUTURE_SPACE_BARS=80;

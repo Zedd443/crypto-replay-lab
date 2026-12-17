@@ -3,7 +3,9 @@ import ChartPanel from './ChartPanel.jsx';
 import OrderPanel from './OrderPanel.jsx';
 import ResearchPanel from './ResearchPanel.jsx';
 
-const TFS=['1m','5m','15m','30m','1h','4h','1d','1w'];
+import Live from './Live.jsx';
+import {TF_MILLISECONDS} from './ghostScenario.js';
+const TFS=Object.keys(TF_MILLISECONDS).sort((a,b)=>TF_MILLISECONDS[a]-TF_MILLISECONDS[b]);
 const baseTf=(ms)=>ms===900000?'15m':'1m';
 
 async function api(path,options) {
@@ -14,12 +16,30 @@ async function api(path,options) {
 }
 const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
-export default function App() {
+export default function App(){
+  const [page,route]=useState(location.hash);
+  useEffect(()=>{
+    const change=()=>route(location.hash);
+    window.addEventListener('hashchange',change);
+    return ()=>window.removeEventListener('hashchange',change);
+  },[]);
+  const mode=page.slice(2)||'replay';
+  return <div className="app">
+    <header className="topbar"><strong className="brand">REPLAY LAB</strong>
+      <nav>{['live','replay','research','data'].map(x=><a key={x} href={'#/'+x} aria-current={mode===x?'page':undefined}>{x}</a>)}</nav>
+    </header>
+    {mode==='live'?<Live/>:<Replay mode={mode}/>}
+  </div>;
+}
+function Replay({mode}) {
+  const [strict,setStrict]=useState(true);
+  const [clock,setClock]=useState('');
+  const [playing,play]=useState(false),[speed,rate]=useState(1);
   const [datasets,setDatasets]=useState([]);
   const [selected,setSelected]=useState('synthetic-demo');
   const [session,setSession]=useState(null);
   const [candles,setCandles]=useState([]);
-  const [tf,setTf]=useState('1h');
+  const [tf,setTf]=useState(()=>localStorage.getItem('crl-tf:'+localStorage.getItem('crl-session'))||'1h');
   const [drawings,setDrawings]=useState([]);
   const [activeSignal,setActiveSignal]=useState(null);
   const [selectedDrawing,setSelectedDrawing]=useState(null);
@@ -67,7 +87,7 @@ export default function App() {
   const [error,setError]=useState('');
   const [symbol,setSymbol]=useState('BTCUSDT');
   const [upload,setUpload]=useState(null);
-  const [showData,setShowData]=useState(false);
+  const showData=mode==="data";
   const [blind,setBlind]=useState(false);
 
   const refreshDatasets=async()=>{
@@ -102,7 +122,7 @@ export default function App() {
             const state=await api(`/api/sessions/${saved}`);
             if(active){
               setSession(state);setSelected(state.dataset_id);
-              const candlesPayload=await api(`/api/sessions/${saved}/candles?tf=1h`);
+              const candlesPayload=await api(`/api/sessions/${saved}/candles?tf=${tf}`);
               const drawingsPayload=await api(`/api/sessions/${saved}/drawings`);
               const orderPayload=await api(`/api/sessions/${saved}/orders?cursor=${state.cursor}`);
               if(active){
@@ -114,7 +134,7 @@ export default function App() {
         }
         const initial=data.find(d=>d.id==='raw:BTCUSDT')||data.find(d=>d.id==='synthetic-demo')||data[0];
         if(initial && active){
-          const created=await post('/api/sessions',{dataset_id:initial.id,start:'random'});
+          const created=await post('/api/sessions',{dataset_id:initial.id,start:'random',strict:!initial.is_demo});
           if(!active)return;
           localStorage.setItem('crl-session',created.id);
           setSelected(initial.id);setSession(created);
@@ -133,10 +153,12 @@ export default function App() {
   };
 
   const openReplay=async(datasetId,start)=>{
-    const created=await post('/api/sessions',{dataset_id:datasetId,start});
+    play(false);
+    const created=await post('/api/sessions',{dataset_id:datasetId,start,strict,
+      ...(start==='timestamp'?{clock_ms:Date.parse(clock+'Z')}:{})});
     await refreshSession(created.id,'1h');
     localStorage.setItem('crl-session',created.id);
-    setSelected(datasetId);setTf('1h');setDrawingMode(null);setSelectedDrawing(null);
+    location.hash='/replay';setSelected(datasetId);setTf('1h');setDrawingMode(null);setSelectedDrawing(null);
   };
 
   const newSession=(datasetId=selected,start='random')=>run(async()=>{
@@ -162,7 +184,7 @@ export default function App() {
   const changeTf=(value)=>run(async()=>{
     if(!session)return;
     await refreshSession(session.id,value);
-    setTf(value);
+    setTf(value);localStorage.setItem('crl-tf:'+session.id,value);
   });
 
   const addLine=(drawing)=>run(async()=>{
@@ -238,21 +260,38 @@ export default function App() {
     if(!response.ok)throw new Error(result.error||'Import failed');
     await refreshDatasets();
     setSelected(result.id);
-    setShowData(false);
+    location.hash='/replay';
     setUpload(null);
   });
 
   const date=session ? new Date(session.clock_ms).toISOString().replace('T',' ').slice(0,16)+' UTC':'—';
 
-  return <div className="app">
-    <header className="topbar">
-      <div className="brand"><span className="brand-dot"/> CRYPTO <strong>REPLAY LAB</strong> <span className="version">V0.1</span></div>
-      <div className="topright"><span className="tag">RESEARCH ONLY</span><span className="tag">LOCAL FIRST</span></div>
-    </header>
+  useEffect(()=>{
+    if(!playing||busy)return;
+    if(!session||session.cursor>=session.total-1||error||mode!=='replay'){play(false);return}
+    const timer=setTimeout(()=>step(1),1000/speed);
+    return ()=>clearTimeout(timer);
+  },[playing,busy,speed,session,error,mode]);
+  useEffect(()=>{
+    function key(e){
+      if(e.target.closest('input,select,button,textarea,[contenteditable]')||e.ctrlKey||e.altKey||e.metaKey||mode!=='replay')return;
+      if(e.code==='Space'){e.preventDefault();play(v=>!v)}
+      if(!busy&&session&&(e.key==='ArrowRight'||(e.key==='ArrowLeft'&&!session.strict))){
+        e.preventDefault();play(false);step((e.shiftKey?10:1)*(e.key==='ArrowRight'?1:-1));
+      }
+    }
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  });
+  return <div>
     <main className="workspace">
       <section className="headline">
-        <div><h1>Replay workstation</h1><p>UTC replay · Local Parquet, Binance 1m imports, and synthetic demo</p></div>
-        <div className="headline-actions"><button onClick={()=>setShowData(!showData)}>Data / import</button><button className="accent" disabled={busy} onClick={()=>newSession()}>New replay</button></div>
+        <strong>{mode==='research'?'Research Lab':session?.strict?'Strict replay':'Exploratory replay'} · {blind?'Hidden':date}</strong>
+        <div className="headline-actions">
+          <label><input type="checkbox" checked={strict} onChange={e=>setStrict(e.target.checked)}/> Strict next run</label>
+          <button onClick={()=>location.hash=showData?'/replay':'/data'}>{showData?'Back':'Data / import'}</button>
+          <button className="accent" disabled={busy} onClick={()=>newSession()}>New replay</button>
+        </div>
       </section>
       {error&&<div className="alert" role="alert">{error}</div>}
       {showData&&<section className="panel data-panel">
@@ -260,13 +299,18 @@ export default function App() {
         <p>Supports CSV/ZIP (max 30MB upload). Ensure chronological 1m data; gaps are flagged. No API key.</p>
         <div className="data-actions">
           <label>Dataset<select value={selected} onChange={e=>setSelected(e.target.value)}>{datasets.map(d=><option key={d.id} value={d.id}>{d.symbol} · {baseTf(d.base_ms)}{d.candles!=null?' ('+d.candles.toLocaleString()+' bars)':''}{d.is_demo?' — SYNTHETIC':''}{d.gap_count?' — GAPS':''}</option>)}</select></label>
+          <label>Start at UTC close<input type="datetime-local" value={clock} onChange={e=>setClock(e.target.value)}/></label>
+          <button disabled={busy||!clock} onClick={()=>newSession(selected,'timestamp')}>Start here</button>
           <label>Symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)}/></label>
           <label>File<input type="file" accept=".csv,.zip" onChange={e=>setUpload(e.target.files?.[0]||null)}/></label>
           <button disabled={busy} onClick={importFile}>Import</button>
         </div>
         <p>After selecting a dataset, press <strong>New replay</strong> to start a new session.</p>
       </section>}
-      <section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>
+      {mode==='research'&&session&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
+        timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session.dataset_id)?.is_demo)}
+        activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
+      {mode!=='research'&&<section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>
         <div className="toolbar">
           <div className="instrument">
             {blind?<span>ASSET X</span>:<select aria-label="Symbol" disabled={busy} value={session?.dataset_id||''}
@@ -276,7 +320,7 @@ export default function App() {
                 <option key={d.id} value={d.id}>{d.symbol} / {baseTf(d.base_ms)}</option>)}
             </select>}
           </div>
-          <div className="tf-list">{TFS.map(t=><button className={tf===t?'active':''} key={t} disabled={busy||!session||TFS.indexOf(t)<TFS.indexOf(baseTf(session.base_ms))} onClick={()=>changeTf(t)}>{t.toUpperCase()}</button>)}</div>
+          <div className="tf-list">{TFS.map(t=><button className={tf===t?'active':''} key={t} disabled={busy||!session||TF_MILLISECONDS[t]%session.base_ms!==0} onClick={()=>changeTf(t)}>{t.toUpperCase()}</button>)}</div>
           <div className="toolbar-right">
             <button aria-expanded={showOrders} disabled={!session} onClick={()=>setShowOrders(open=>!open)}>
               Trade{orders.length>0?' ('+orders.length+')':''}
@@ -287,7 +331,7 @@ export default function App() {
           </div>
         </div>
         <div className="chart-with-aside">
-          <ChartPanel candles={candles} timeframe={tf} sessionId={session?.id}
+          <ChartPanel strict={session?.strict} candles={candles} timeframe={tf} sessionId={session?.id}
             drawings={drawings} drawingMode={drawingMode} onNewLine={addLine} onUpdateDrawing={updateDrawing} busy={busy}
             selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing} orders={orders}
             onSignalSelection={setActiveSignal}
@@ -321,19 +365,18 @@ export default function App() {
           </aside>
         </div>
         <div className="playback">
-          <span>REPLAY</span>
-          <button disabled={busy||!session} onClick={()=>step(-20)}>−20</button>
-          <button disabled={busy||!session} onClick={()=>step(-10)}>−10</button>
-          <button disabled={busy||!session} onClick={()=>step(-1)}>◀ −1</button>
-          <button className="accent" disabled={busy||!session} onClick={()=>step(1)}>+1 ▶</button>
-          <button disabled={busy||!session} onClick={()=>step(10)}>+10</button>
-          <button disabled={busy||!session} onClick={()=>step(20)}>+20</button>
-          <span className="muted">Step = candle TF aktif ({tf.toUpperCase()})</span>
+          <button className="accent" disabled={!session} onClick={()=>play(!playing)}>{playing?'Pause':'Play'}</button>
+          <select aria-label="Speed" title="1x waits one second per active interval" value={speed} onChange={e=>rate(+e.target.value)}>
+            {[.25,.5,1,2,5,10,20].map(x=><option key={x} value={x}>{x}×</option>)}
+          </select>
+          {[-50,-20,-10,-5,-1,1,5,10,20,50].filter(n=>n>0||!session?.strict).map(n=>
+            <button key={n} disabled={busy||!session} onClick={()=>{play(false);step(n)}}>{n>0?'+':''}{n}</button>)}
+          <span className="muted">{tf} per step · 1× waits 1 second</span>
         </div>
-        <ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
+        {!session?.strict&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
           timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session?.dataset_id)?.is_demo)}
-          activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>
-      </section>
+          activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
+      </section>}
     </main>
   </div>;
 }

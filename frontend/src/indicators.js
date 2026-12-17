@@ -167,7 +167,7 @@ export function calculateIndicator(id,candles,options={}){
         series('Donchian low',bounds.map(v=>v?.[1]),'#74c7b6')]};
     }
     case 'vwma':return {series:[series('VWMA '+p.length,rolling(close,p.length,(values,i)=>{
-      const volumes=candles.slice(i-19,i+1).map(c=>c.volume);
+      const volumes=candles.slice(i+1-p.length,i+1).map(c=>c.volume);
       const volume=mean(volumes);
       return volume?mean(values.map((value,j)=>value*volumes[j]))/volume:null;
     }),'#e3a4eb')]};

@@ -5,7 +5,7 @@ export default defineConfig({
   expect:{timeout:10_000},
   retries:process.env.CI?1:0,
   reporter:process.env.CI?'github':'list',
-  use:{baseURL:'http://127.0.0.1:5173',trace:'retain-on-failure',
+  use:{launchOptions:process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{},baseURL:'http://127.0.0.1:5173',trace:'retain-on-failure',
     ...devices['Desktop Chrome']},
   webServer:[
     {command:'python -m backend.app',cwd:'..',

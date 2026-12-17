@@ -242,7 +242,7 @@ test('drawing hypothesis can be locked and evaluated without paper order',async(
   expect(result.items[0].status).toBe('PENDING');
   const orders=(await (await page.request.get(base+'/orders')).json());
   expect(orders).toHaveLength(0);
-  await page.getByRole('button',{name:'+1 ▶'}).click();
+  await page.getByRole('button',{name:'+1',exact:true}).click();
   await expect.poll(async()=>{
     const response=await page.request.get(base+'/assessments');
     const payload=await response.json();
@@ -260,8 +260,8 @@ test('rewind audit prevents creating scored hypotheses from known future',async(
   await expect(page.getByText(/Hypothesis locked at cursor/)).toBeVisible();
   const sid=await page.evaluate(()=>localStorage.getItem('crl-session'));
   const initialLockCursor=(await (await page.request.get('/api/sessions/'+sid+'/assessments')).json()).items[0].locked_cursor;
-  await page.getByRole('button',{name:'+1 ▶'}).click();
-  await page.getByRole('button',{name:'◀ −1'}).click();
+  await page.getByRole('button',{name:'+1',exact:true}).click();
+  await page.getByRole('button',{name:'-1',exact:true}).click();
   await expect(page.getByText(/Rewind audit: this session/)).toBeVisible();
   const state=(await (await page.request.get('/api/sessions/'+sid)).json());
   const after=(await (await page.request.get('/api/sessions/'+sid+'/assessments')).json());

@@ -37,7 +37,7 @@ def test_invalid_timeframe_and_amount(tmp_path):
     client=app.test_client()
     session=client.post("/api/sessions").get_json()
     sid=session["id"]
-    assert client.get(f"/api/sessions/{sid}/candles?tf=2h").status_code==400
+    assert client.get(f"/api/sessions/{sid}/candles?tf=13h").status_code==400
     assert client.post(f"/api/sessions/{sid}/step",json={"amount":2000}).status_code==400
 
 
@@ -90,7 +90,7 @@ def test_imported_candles_obey_clock_at_every_timeframe(tmp_path, units_per_ms, 
         payload = client.get(f"{url}/candles?tf={tf}").get_json()
         assert payload["clock_ms"] == start + MINUTE_MS
         assert [(c["time"], c["high"], c["complete"]) for c in payload["candles"]] == [
-            (start, 110, tf == "1m")
+            (start - 6 * MINUTE_MS if tf == "7m" else start, 110, tf in ("1m","7m"))
         ]
 
     stepped = client.post(f"{url}/step", json={"amount": 1}).get_json()

@@ -487,3 +487,48 @@ button.accent:hover:not(:disabled){background:#348cf5}
 .assessment-progress span{height:100%;display:block;border-radius:inherit;background:#5bc4cd;
   transition:width .18s ease}
 @media(prefers-reduced-motion:reduce){.assessment-progress span{transition:none}}
+
+.app .topbar{padding:0 16px;height:46px;justify-content:flex-start;gap:28px;background:#121821}
+.topbar nav,.topbar a{display:flex;align-items:center;height:100%}
+.topbar a{color:#acbbcd;text-transform:capitalize;text-decoration:none;font-size:14px;padding:0 14px;border-bottom:2px solid transparent}
+.topbar a[aria-current]{color:#85baff;border-color:#549dff;background:#192639}
+.app .workspace{max-width:none;margin:0;padding:0}
+.app .headline,.app .toolbar,.quote{padding:7px 12px;gap:10px;margin:0;display:flex;align-items:center;flex-wrap:wrap;background:#171e29;font-size:13px}
+.app .headline-actions{align-items:center;flex-wrap:wrap}
+.app .chart-shell{border-radius:0}
+.app input:not([type=checkbox],[type=color]),.app select{background:#202a39;color:#e3ebf7;border:1px solid #39475a;border-radius:5px;padding:6px;min-width:0;font-size:13px}
+.app button{font-size:13px;padding-block:6px}
+.app button.accent,.app .tf-list button.active{background:#2765c5;color:white;border-color:#3888ef}
+.app :focus-visible{outline:2px solid #65aeff}
+.app .chart-with-aside.live-grid{grid-template-columns:minmax(0,1fr) 276px;min-height:0}
+.app .live-grid.wide{grid-template-columns:minmax(0,1fr)}
+.market,.quote{font-variant-numeric:tabular-nums;font-size:13px}
+.app .market{padding:12px}
+.market h3{border-top:1px solid #344458;padding-top:12px;font-size:14px}
+.market p{font-size:12px;color:#abbdd2}
+.market form,.ticker{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:4px 0}
+.market form input[type=number]{width:115px}
+.ticker button:last-child{margin-left:auto;color:#a3b4c9;font-size:12px;background:transparent;border:0}
+.ticket{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ticket input{width:100%}
+.waiting{display:grid;place-items:center;min-height:350px;color:#afc2dd}
+@media(min-width:901px){
+.app .chart-shell:not([data-fullscreen]) .chart-with-aside{min-height:0}
+.app .chart-shell:not([data-fullscreen]) .chart-area{height:max(435px,calc(100dvh - 245px))}
+.app .chart-shell:not([data-fullscreen]) .trade-rail{max-height:max(435px,calc(100dvh - 245px))}
+.app .chart-shell:not([data-fullscreen]) .live-grid .chart-area{height:calc(100dvh - 133px);min-height:460px}
+.app .chart-shell:not([data-fullscreen]) .market{max-height:max(460px,calc(100dvh - 133px))}
+}
+@media(max-width:900px){
+.app .live-grid.chart-with-aside{grid-template-columns:minmax(0,1fr)}
+.app .topbar{gap:7px;padding:0 6px}
+.topbar a{padding:0 8px}
+.app .brand{font-size:11px;letter-spacing:0}
+.app .chart-view-tools{left:4px;right:auto;bottom:24px;gap:3px}
+.app .chart-view-tools button,.app .chart-view-tools select{padding:5px;font-size:12px}
+.app .chart-drawing-list{position:fixed;left:5vw;top:auto;bottom:4vh;max-width:90vw;width:90vw;max-height:56vh;overflow:auto}
+.app .tf-list{max-width:100%;overflow:auto;flex-wrap:nowrap}
+.app .tf-list button{padding:8px}
+.app .chart-drawing-tools>button{font-size:12px;padding:5px}
+.app .playback{position:sticky;bottom:0;z-index:9}
+}

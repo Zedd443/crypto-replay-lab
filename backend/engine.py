@@ -6,6 +6,8 @@ import math
 
 MINUTE_MS = 60_000
 TF_MS = {
+    **{f"{n}m": n * MINUTE_MS for n in (7,10,45)},
+    "2h": 120 * MINUTE_MS, "8h": 480 * MINUTE_MS,
     "1m": MINUTE_MS,
     "5m": 5 * MINUTE_MS,
     "15m": 15 * MINUTE_MS,

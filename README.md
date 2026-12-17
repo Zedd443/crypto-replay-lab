@@ -1,93 +1,59 @@
-# Crypto Replay Lab — V0 (development prototype)
+# Crypto Replay Lab
 
-A local-first, **manual** crypto futures research and replay workspace. V0 is a functional foundation for testing replay correctness, not a validated exchange simulator or a profitable strategy.
+Local crypto charts, historical practice and research. React, Vite, Lightweight Charts, Flask and SQLite. No subscription, exchange login, API key or real orders.
 
-## What works today
-- Flask API + SQLite session persistence.
-- UTC-based replay clock; forward/back candle stepping with rewind contamination flag.
-- Aggregated 1m, 5m, 15m, 30m, 1h, 4h, 1d and 1w candles. HTF candles show only information available at the current replay timestamp.
-- Responsive React + TradingView Lightweight Charts candlestick UI, zoom/pan, fit, autoscale and reset controls.
-- Session resume after refresh, timeframe-specific viewport saved in browser.
-- Basic horizontal price line drawing, saved with candle cursor in SQLite.
-- Seeded **synthetic demo dataset** and import of real Binance **1m** historical klines as CSV or ZIP.
-- Pytest safety tests and GitHub Actions CI.
+![Live BTCUSDT chart](docs/screens/live.png)
 
-## Install (Windows PowerShell)
+## Windows PowerShell
 
-Requires Python 3.11+ and Node.js LTS.
+Install Git, Python 3.11+ and a current Node.js LTS. For a fresh checkout run these commands once.
 
 ```powershell
 git clone https://github.com/Zedd443/crypto-replay-lab.git
 cd crypto-replay-lab
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r backend/requirements.txt
-python -m backend.app
 ```
 
-Open a **second terminal**:
+For an existing checkout use `git pull --ff-only` from the project root. Keep any local edits safe. Start both terminals in that root.
+
+**Terminal 1**
 
 ```powershell
-cd crypto-replay-lab\frontend
-npm install
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m backend.app
+```
+
+**Terminal 2**
+
+```powershell
+cd frontend
+npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. Backend binds to 127.0.0.1:5000 by default.
+Open [Live](http://127.0.0.1:5173/#/live) or [Replay](http://127.0.0.1:5173/#/replay). On later runs start the backend and Vite again. Repeat dependency installation after dependency changes. Keep the same browser origin for saved preferences and live records. Keep both services on loopback. The API on port 5000 has no public authentication.
 
-Tests:
+## Walkthrough
 
-```powershell
-python -m pytest backend/tests -q
-```
+1. In Live choose BTCUSDT and 15m. Draw a level, open Indicators and add an overlay or oscillator. A forming bar can change. Save a close alert and leave this instrument and interval open. Desktop notifications require permission. Scan the watchlist manually for up to 20 symbols.
+2. In Data import history. In Replay select the dataset and start a new strict session at a UTC time or a random point. The initial synthetic example is exploratory. Strict sessions block rewind and ghost previews. Start a separate run to try again. Rewinding exploratory sessions flags contamination.
+3. Step in the selected interval. At 1× playback waits one second per step plus processing time. Changing interval preserves the UTC cursor. A partial higher bar uses only available base candles. Companion charts show closed intervals for the same symbol. Weekly panels need weeks of history.
+4. Use Trade for a simulated bracket or Advanced paper orders in strict replay. Review the corresponding journal. In Research inspect forward returns separately at 1, 3, 5, 10, 20 or 50 bars. Small samples, repeated searches and overlapping features can mislead.
+5. Settings changes theme, candle colors and linked layouts. Heikin Ashi changes display only. Use PNG for a chart snapshot and CSV for tabular exports.
 
-## Replay local Parquet
+Shortcuts outside form fields include I for indicators, H for a horizontal line, T for a trend line, F for Fibonacci, Esc to cancel and Delete for an unlocked selection. In Replay use Space to play or pause and arrows to step, with Shift for ten bars. Strict mode permits forward steps only. In Live use Ctrl+K for symbol search, Ctrl+Z and Ctrl+Shift+Z for drawing undo and redo.
 
-The Data / import panel lists files named `<SYMBOL>_15m.parquet` in `raw/`.
-Select a dataset and click **New replay**. A fresh browser session opens BTCUSDT
-when its file is available. The first replay for a symbol copies its candles
-into SQLite for reuse. Source files are read-only.
+## Sources and storage
 
-Each step advances one 15m candle. Only timeframes from 15m to 1w are available
-for this source, and larger bars use only closed 15m candles. Binance CSV/ZIP
-imports and the synthetic demo still use 1m as their base interval.
+- Live uses Binance USD-M [klines](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data) and [market streams](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market). Initial REST requests fetch up to 499 candles. Earlier bars adds bounded pages. The stream reconnects after interruptions and backs off on rate limits. Regional availability, connectivity and provider limits apply. Stale data disables live fills. Cached bars are for viewing only. Switching away stops live monitoring.
+- For offline practice after installation, use the synthetic dataset or import [Binance USD-M 1m archives](https://data.binance.vision/) as CSV or ZIP. Expected columns begin with open time in milliseconds, open, high, low, close and volume. The daily downloader needs internet. Check gaps before using results. Synthetic prices are artificial.
+- Place read-only `<SYMBOL>_15m.parquet` files in `raw/` and start a new replay to load into SQLite. Only compatible multiples of the source interval are available. The app cannot recover intrabar paths from OHLCV.
+- SQLite stores replay sessions, standard trades and replay drawings. Live drawings, preferences, recent market cache and advanced paper journals use browser storage. Clearing site data can erase those records. Export before resetting. Back up local databases while the server is stopped.
 
-## Import real futures data
+## Simulation assumptions
 
-Download Binance **USDT-M futures, 1m kline** CSV/ZIP from https://data.binance.vision/ (not spot data). In the Data panel choose your file and label the symbol, e.g. BTCUSDT. The 1m parser expects Binance kline columns: `open_time, open, high, low, close, volume, ...`.
+Standard replay brackets use observed cursor prices for manual fills, draggable TP/SL and gross P&L. Legacy next-open orders retain their stored mode. Automatic checks start after entry. Advanced paper orders in Live and Strict share a separate engine and keep separate journals. Use quantity or risk sizing, market, limit or stop orders, split targets, partial exits, trailing or break-even. Enter fees per side and slippage in basis points (10 bps = 0.1%). Review net results separately from standard trades.
 
-The synthetic dataset is explicitly marked DEMO, **not** historical BTC. It must never be used to claim real returns. Imported datasets should have regular 1-minute UTC spacing; gaps are detected and flagged. Data completeness remains the user's responsibility.
+Live can only act on observed updates. It cannot fill missed moves while offline. Strict replay uses subsequent underlying base bars. Gaps can fill at the open. A stop takes priority when both exits are reachable in one bar. Intrabar pending entries defer exit checks to avoid using earlier price movement. These approximations omit order queue, true spread, funding and exchange liquidation.
 
-## Security
-- No API keys; no brokerage execution; no funds involved.
-- Backend runs localhost-only. **Do not** expose this API through a public tunnel without adding authentication, HTTPS and request protection.
-- `data/` and SQLite files are ignored by Git.
-
-## Simulated orders and indicators
-
-Open **Trade**, enter a quantity and TP/SL percentages, and choose **Long**
-or **Short**. Paper entries and manual exits use the price visible at the
-replay cursor. Drag the TP/SL labels in the chart to move the bracket.
-Automatic exits first check subsequent base candles. A gap at the open fills
-at that open. When both levels are touched intrabar, the stop takes precedence
-because candle data cannot identify the order of touches. Earlier next-open
-orders keep their stored execution mode. P&L is gross.
-
-The **Indicators** menu contains SMA, EMA, Bollinger Bands, Donchian, VWMA, RSI,
-ATR, MACD, ADX, OBV, Stochastic, SMC Break of Structure, and ICT Fair Value Gap.
-Price overlays can be combined. One oscillator is shown in a lower pane.
-BOS marks a close through a confirmed two-bars-per-side swing. FVG marks
-three-candle price separation on the third closed candle. These two markers
-apply local rules inspired by community scripts. Numeric indicators can update
-with the visible partial higher-timeframe candle.
-
-References include [TradingView technical indicators](https://www.tradingview.com/support/solutions/43000614331-technical-ratings/),
-[TA-Lib on GitHub](https://github.com/TA-Lib/ta-lib),
-[Research article on intraday Bitcoin price shocks](https://doi.org/10.1080/15140326.2022.2151253),
-and [LuxAlgo's SMC community indicator](https://www.tradingview.com/script/CnB3fSph-Smart-Money-Concepts-SMC-LuxAlgo/).
-
-## Current limitations
-Simulated execution supports market orders with gross P&L. Fees, slippage, liquidation, funding, OI, CVD, indicator scripting, and statistical strategy evaluation remain future work. Those modules have interfaces planned in docs/ROADMAP.md. Historical L2 execution cannot be inferred from OHLCV.
-
-## License
-MIT (code in this repository only; third-party data retain their respective terms).
+See [test results, screenshots and remaining work](docs/IMPLEMENTATION_STATUS.md), [research notes](docs/INDICATOR_RESEARCH.md) and [candidate catalog](docs/candidates.csv). Code is MIT licensed. Third-party data and libraries retain their terms.

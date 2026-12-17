@@ -532,3 +532,16 @@ button.accent:hover:not(:disabled){background:#348cf5}
 .app .chart-drawing-tools>button{font-size:12px;padding:5px}
 .app .playback{position:sticky;bottom:0;z-index:9}
 }
+.indicator-entry .star{float:right;padding:1px 4px;border:0;background:transparent;color:#b2c5dc}
+.indicator-entry .star[aria-pressed=true]{color:#ffca68}
+.indicator-entry small{font-size:11px;color:#abc2dd}
+.template-actions{display:flex;gap:6px;margin-top:7px}
+.app .indicator-list>input{width:58%}
+.app .indicator-list>select{width:40%}
+.app .indicator-list .indicator-params input[type=color]{width:60px;height:26px;padding:0}
+@media(max-width:540px){
+.app .chart-view-tools{max-width:98%;overflow-x:auto}
+.app .chart-view-tools select{min-width:64px}
+.app .chart-view-tools select[aria-label="Chart type"]{min-width:95px}
+}
+.evaluation{padding:12px;font-size:13px;color:#c0d0e4}.evaluation input{width:80px}.evaluation select{max-width:70vw}

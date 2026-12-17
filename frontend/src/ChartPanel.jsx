@@ -1,14 +1,21 @@
 import React, { useEffect, useRef } from 'react';
-import { createChart, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } from 'lightweight-charts';
+import { createChart, BarSeries, AreaSeries, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } from 'lightweight-charts';
 import BracketOverlay from './BracketOverlay.jsx';
 import DrawingTools, {DRAWING_TOOLS} from './DrawingTools.jsx';
 import ShapeOverlay from './ShapeOverlay.jsx';
 import {calculateIndicator, INDICATORS, INDICATOR_SETTINGS, DEFAULT_INDICATOR_OPTIONS} from './indicators.js';
 import {FIB_LEVELS} from './research.js';
-import {futureSlots} from './ghostScenario.js';
+import {studies} from './studies.js';
+import {chartRows} from './charts.js';
+import {TF_MILLISECONDS,futureSlots} from './ghostScenario.js';
 import {archivedDrawingIds,visibleChartDrawings,visibleTradeMarkers} from './drawingLayers.js';
 
-export default function ChartPanel({ strict, candles, timeframe, sessionId, drawings, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
+const types={Candles:CandlestickSeries,Bars:BarSeries,Line:LineSeries,Area:AreaSeries,'Heikin Ashi':CandlestickSeries};
+export default function ChartPanel(props){
+  const [type,setType]=React.useState(()=>localStorage.getItem('crl-type')||'Candles');
+  return <Chart key={type} {...props} type={type} changeType={value=>{localStorage.setItem('crl-type',value);setType(value)}}/>;
+}
+function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
   selectedDrawing, onSelectDrawing, orders=[], onSignalSelection }) {
   const rootRef = useRef(null);
   const chartRef = useRef(null);
@@ -28,6 +35,8 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
   const indicatorSeries = useRef(new Map());
   const indicatorMarkers = useRef(null);
   const displayedRef = useRef({key:null,length:0,last:null});
+  const [stars,star]=React.useState(()=>JSON.parse(localStorage.getItem('study-stars')||'[]'));
+  const [filter,filterBy]=React.useState('All');
   const [query,search]=React.useState("");
   const [indicatorMenu,setIndicatorMenu] = React.useState(false);
   const [enabled,setEnabled] = React.useState(()=>{
@@ -52,8 +61,7 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
   const updateParameter=(id,key,value)=>setParameters(old=>({...old,[id]:{...(old[id]||{}),[key]:Number(value)}}));
   const toggleIndicator=(id,kind)=>setEnabled(previous=>{
     if(previous.includes(id))return previous.filter(value=>value!==id);
-    const paneIds=INDICATORS.filter(entry=>entry[2]==='pane').map(entry=>entry[0]);
-    return [...previous.filter(value=>kind!=='pane'||!paneIds.includes(value)),id];
+    return [...previous,id];
   });
   const firstAnchor = useRef(null);
   const polyPoints = useRef([]);
@@ -156,7 +164,9 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
       rightPriceScale: { borderColor: '#33465e', autoScale: true },
       handleScroll: true, handleScale: true,
     });
-    const series = chart.addSeries(CandlestickSeries, {
+    const series = chart.addSeries(types[type], {
+      color:'#6da7ff',lineColor:'#6da7ff',lineWidth:2,
+      topColor:'#528cff55',bottomColor:'#528cff08',
       upColor: '#42B891', downColor: '#E17978',
       wickUpColor: '#42B891', wickDownColor: '#E17978',
       borderVisible: false, priceLineVisible: true,
@@ -341,9 +351,7 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
     const series=candleSeriesRef.current;
     const vol=volumeSeriesRef.current;
     if (!chart || !series || !vol) return;
-    const ohlc=candles.map(c=>({
-      time:c.time/1000,open:c.open,high:c.high,low:c.low,close:c.close,
-    }));
+    const ohlc=chartRows(candles,type);
     // Whitespace is part of the chart time grid, not real future OHLCV data.
     // This grants drawing anchors and timeToCoordinate positions past the replay frontier.
     const streaming=sessionId?.startsWith("binance:");
@@ -480,7 +488,9 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
         indicatorSeries.current.delete(key);
       }
     }
+    let paneIndex=0;
     for(const indicator of activeIndicators){
+      const pane=indicator.kind==='pane'?++paneIndex:0;
       for(const line of indicator.series||[]){
         const key=indicator.id+line.label;
         let series=indicatorSeries.current.get(key);
@@ -488,9 +498,11 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
           series=chart.addSeries(line.kind==='histogram'?HistogramSeries:LineSeries,{
             color:line.color,lineWidth:1,title:line.label,priceLineVisible:false,
             lastValueVisible:true,crosshairMarkerVisible:false,
-          },indicator.kind==='pane'?1:0);
+          },pane);
           indicatorSeries.current.set(key,series);
         }
+        if(series.getPane().paneIndex()!==pane)series.moveToPane(pane);
+        series.applyOptions({color:parameters[indicator.id]?.color||line.color,lineStyle:parameters[indicator.id]?.style||0});
         series.setData(line.points);
       }
     }
@@ -548,7 +560,26 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
         onClick={()=>{setIndicatorMenu(open=>!open);setDrawingListOpen(false);setToolMenu(false);}}>Indicators ({enabled.length})</button>
       {indicatorMenu&&<section id="chart-indicators" className="chart-drawing-list indicator-list" aria-label="Indicators">
         <input placeholder="Search studies" aria-label="Search studies" value={query} onChange={e=>search(e.target.value)}/>
-        {INDICATORS.filter(row=>row.join(' ').toLowerCase().includes(query.toLowerCase())).map(([id,label,kind])=><div key={id} className="indicator-entry">
+        <select value={filter} aria-label="Study filter" onChange={e=>filterBy(e.target.value)}>
+          {['All','Favorites','Enabled','Referenced','Warm'].map(f=><option key={f}>{f}</option>)}
+        </select>
+        <div className="template-actions">
+          <button onClick={()=>localStorage.setItem('crl-template',JSON.stringify({enabled,parameters}))}>Save template</button>
+          <button onClick={()=>{
+            const t=JSON.parse(localStorage.getItem('crl-template')||'null');
+            if(t){setEnabled(t.enabled);setParameters(t.parameters)}
+          }}>Load template</button>
+        </div>
+        {INDICATORS.filter(([id,label,kind,category])=>{
+          if(filter==='Favorites'&&!stars.includes(id)||filter==='Enabled'&&!enabled.includes(id))return false;
+          if(filter==='Referenced'&&(!studies[id]||studies[id].ref==='experimental'))return false;
+          if(filter==='Warm'&&(!studies[id]||candles.length<=(parameters[id]?.length||20)))return false;
+          return [id,label,kind,category].join(' ').toLowerCase().includes(query.toLowerCase());
+        }).sort((a,b)=>Number(enabled.includes(b[0]))-Number(enabled.includes(a[0]))).map(([id,label,kind])=><div key={id} className="indicator-entry">
+          <button className="star" aria-label={'Favorite study '+label} aria-pressed={stars.includes(id)}
+            onClick={()=>{const next=stars.includes(id)?stars.filter(v=>v!==id):[...stars,id];star(next);localStorage.setItem('study-stars',JSON.stringify(next))}}>
+            <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" fill={stars.includes(id)?'currentColor':'none'}><path d="m12 3 3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z"/></svg>
+          </button>
           <label><input type="checkbox" checked={enabled.includes(id)} onChange={()=>toggleIndicator(id,kind)}/>
           {label}</label>
           {enabled.includes(id)&&<div className="indicator-params">{(INDICATOR_SETTINGS[id]||[]).map(
@@ -556,7 +587,15 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
               <input type="number" step={['deviation','minGap','threshold'].includes(key)?0.1:1}
                 min={min} max={max} value={parameters[id]?.[key]??base}
                 onChange={e=>updateParameter(id,key,e.target.value)}/></label>
-          )}</div>}
+          )}
+            {kind!=='marker'&&<><input type="color" aria-label={'Line color '+label} value={parameters[id]?.color||'#7cbbff'}
+              onChange={e=>setParameters({...parameters,[id]:{...parameters[id],color:e.target.value}})}/>
+              <select aria-label={'Line style '+label} value={parameters[id]?.style||0} onChange={e=>updateParameter(id,'style',e.target.value)}>
+                <option value="0">Solid</option><option value="1">Dotted</option><option value="2">Dashed</option>
+              </select></>}
+            <button onClick={()=>setParameters({...parameters,[id]:DEFAULT_INDICATOR_OPTIONS[id]})}>Reset study</button>
+          </div>}
+          {studies[id]&&<small>{studies[id].category} · {studies[id].ref} · {(parameters[id]?.length||20)+1} bars · OHLCV</small>}
         </div>)}
         <p>Indicators are research aids, not validated buy/sell signals.</p>
       </section>}
@@ -567,8 +606,7 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
         {Math.abs(draftShape.end_price-draftShape.price).toFixed(3)} Δ ·
         {(100*(draftShape.end_price/draftShape.price-1)).toFixed(2)}% ·
         {Math.max(1,Math.round(Math.abs(draftShape.anchor_end-draftShape.anchor_start)/
-          ({'1m':60000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,
-            '4h':14400000,'1d':86400000,'1w':604800000}[timeframe]||3600000)))} bars
+          (TF_MILLISECONDS[timeframe]||3600000)))} bars
       </span>}
       {['rectangle','fib','ghost_feed','long_position','short_position'].includes(drawingMode)&&
         <span role="status">Drag to draw · tap to place Long/Short · Esc to cancel</span>}
@@ -627,6 +665,9 @@ export default function ChartPanel({ strict, candles, timeframe, sessionId, draw
         a.href=URL.createObjectURL(new Blob([[cols.join(','),...candles.map(c=>cols.map(k=>c[k]).join(','))].join('\n')]));
         a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
       }}>CSV</button>
+      <select aria-label="Chart type" value={type} onChange={e=>changeType(e.target.value)}>
+        {Object.keys(types).map(t=><option key={t}>{t}</option>)}
+      </select>
       <select aria-label="Price scale" onChange={e=>chartRef.current.priceScale('right').applyOptions({mode:+e.target.value,autoScale:true})}>
         <option value="0">Linear</option><option value="1">Log</option><option value="2">%</option>
       </select>

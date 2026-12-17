@@ -1,5 +1,7 @@
+import {studies,studyValues} from './studies.js';
 // All calculations read the visible prefix at or before the plotted candle.
 export const INDICATORS = [
+  ...Object.values(studies).map(s=>[s.id,s.name,s.pane,s.category]),
   ['sma','SMA 20','overlay'], ['ema','EMA 50','overlay'],
   ['bands','Bollinger Bands 20 / 2','overlay'], ['donchian','Donchian 20','overlay'],
   ['vwma','VWMA 20','overlay'], ['rsi','RSI 14','pane'], ['atr','ATR 14','pane'],
@@ -11,6 +13,7 @@ export const INDICATORS = [
 ];
 
 export const INDICATOR_SETTINGS={
+  ...Object.fromEntries(Object.values(studies).map(s=>[s.id,[['length','Period',s.length,10,100]]])),
   sma:[['length','Period',20,2,400]],ema:[['length','Period',50,2,400]],
   bands:[['length','Period',20,2,400],['deviation','Standard deviation',2,0.2,6]],
   donchian:[['length','Period',20,2,400]],vwma:[['length','Period',20,2,400]],
@@ -151,6 +154,7 @@ export function calculateIndicator(id,candles,options={}){
   ]);
   const series=(label,values,color='#7cbbff',kind='line')=>({label,color,kind,points:values.flatMap((value,i)=>
     Number.isFinite(value)?[{time:candles[i].time/1000,value}]:[])});
+  if(Object.hasOwn(studies,id))return {series:[series(studies[id].name,studyValues(id,candles,p.length))]};
   switch(id){
     case 'sma':return {series:[series('SMA '+p.length,rolling(close,p.length,mean))]};
     case 'ema':return {series:[series('EMA '+p.length,ema(close,p.length),'#f5ba67')]};

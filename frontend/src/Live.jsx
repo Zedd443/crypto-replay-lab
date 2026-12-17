@@ -17,6 +17,7 @@ export default function Live(){
   const [scanning,scan]=useState(false);
   const [rail,toggle]=useSaved('um-rail',true);
   const input=useRef();
+  useEffect(()=>setResults({}),[tf,watch]);
   useEffect(()=>{
     const key=e=>{if(e.ctrlKey&&e.key==='k'){e.preventDefault();input.current.select()}};
     document.addEventListener('keydown',key);
@@ -120,7 +121,7 @@ function Market({symbol,tf,rail,children}){
     <div className="quote" role="status"><strong>{symbol} · USDⓈ-M</strong>
       <span className={live?'ok':'warning'}>{status} {error}</span>
       {last&&<>O {fmt(last.open)} H {fmt(last.high)} L {fmt(last.low)} C {fmt(price)} V {fmt(last.volume)} · {last.complete?'Closed':'Forming'}</>}
-      {live&&new Date(lastUpdate).toISOString().slice(11,19)+' UTC'}</div>
+      {live&&<span>{new Date(lastUpdate).toISOString().slice(11,19)} UTC</span>}</div>
     <div className={'chart-with-aside live-grid'+(rail?'':' wide')}>
       {last?<ChartPanel candles={bars} sessionId={key} timeframe={tf} drawings={drawings} drawingMode={mode}
         onDrawingMode={tool} selectedDrawing={selected} onSelectDrawing={select}

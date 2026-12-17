@@ -1,3 +1,4 @@
+import Evaluation from './Evaluation.jsx';
 import React,{useMemo,useState} from 'react';
 import {analyzeDrawings,evaluateTrades,structureSnapshot} from './research.js';
 import SignalLab from './SignalLab.jsx';
@@ -22,13 +23,14 @@ export default function ResearchPanel({orders,drawings,candles,session,timeframe
   return <section className="research-panel" aria-label="Trade analytics and drawing research">
     <div className="research-tabs">
       <strong>RESEARCH DESK</strong>
+      <button className={tab==='evaluate'?'active':''} onClick={()=>setTab('evaluate')}>Forward returns</button>
       <button className={tab==='trades'?'active':''} onClick={()=>setTab('trades')}>Trade analytics</button>
       <button className={tab==='patterns'?'active':''} onClick={()=>setTab('patterns')}>Drawing & pattern reader</button>
       <button className={tab==='signals'?'active':''} onClick={()=>setTab('signals')}>Signal backtest</button>
       <button className={tab==='assessments'?'active':''} onClick={()=>setTab('assessments')}>Drawing assessments</button>
       <span className="muted">Session only · {session?.contaminated?'rewind contaminated':'replay-visible'}</span>
     </div>
-    {tab==='assessments'?<AssessmentPanel session={session} timeframe={timeframe} drawings={drawings}
+    {tab==='evaluate'?<Evaluation candles={candles} timeframe={timeframe}/>:tab==='assessments'?<AssessmentPanel session={session} timeframe={timeframe} drawings={drawings}
       selectedDrawing={selectedDrawing} onSelectDrawing={onSelectDrawing} isDemo={isDemo}/>:tab==='signals'?<SignalLab candles={candles} timeframe={timeframe} isDemo={isDemo}
       activeSignal={activeSignal}/>:tab==='trades'?<>
       <div className="metrics-grid">

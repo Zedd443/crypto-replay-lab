@@ -50,7 +50,7 @@ export function connect(symbol,tf,publish,onTick){
   const emit=(status,error='')=>publish({bars,status,error,lastUpdate});
   function start(){
     const controller=new AbortController();
-    let socket,ready=false,ended=false,buffer=[],lastEvent=0;
+    let disconnected=false,socket,ready=false,ended=false,buffer=[],lastEvent=0;
     const watchdog=setInterval(()=>{
       if(Date.now()-lastUpdate>15000)fail(Error('No recent stream updates'));
     },1500);
@@ -82,7 +82,7 @@ export function connect(symbol,tf,publish,onTick){
     emit('Reconnecting');
     try{
       socket=new WebSocket('wss://fstream.binance.com/market/ws/'+symbol.toLowerCase()+'@kline_'+tf);
-      socket.onclose=socket.onerror=()=>fail(Error('Stream disconnected'));
+      socket.onclose=socket.onerror=()=>{disconnected=true;if(ready)fail(Error('Stream disconnected'))};
       socket.onmessage=e=>{
         if(ended)return;
         try{
@@ -96,6 +96,7 @@ export function connect(symbol,tf,publish,onTick){
         if(ended)return;
         bars=data;cache(key,bars);emit('Reconnecting');
         ready=true;
+        if(disconnected)return fail(Error('Stream disconnected'));
         buffer.forEach(event=>handle(event,true));buffer=[];
       }).catch(fail);
     }catch(err){fail(err)}

@@ -1,5 +1,7 @@
 import {TF_MILLISECONDS as widths} from './ghostScenario.js';
-export const intervals=['1m','5m','15m','30m','1h','2h','4h','8h','1d','1w'];
+import {combineBars} from './conditions.js';
+const native=tf=>({'7m':'1m','10m':'5m','45m':'15m'})[tf]||tf;
+export const intervals=['1m','5m','7m','10m','15m','30m','45m','1h','2h','4h','8h','1d','1w'];
 export const keyOf=(symbol,tf)=>'binance:um:'+symbol+':'+tf;
 export function parseBar(row,tf,complete){
   const [time,open,high,low,close,volume,end]=row.map(Number);
@@ -23,6 +25,8 @@ export function merge(bars,next,tf){
 }
 export async function history(symbol,tf,signal,limit=499,endTime){
   if(!/^[A-Z0-9]{2,20}USDT$/.test(symbol)||!intervals.includes(tf))throw Error('Invalid symbol or interval');
+  const source=native(tf);
+  if(source!==tf)return combineBars(await history(symbol,source,signal,Math.min(1000,limit*widths[tf]/widths[source]),endTime),source,tf);
   const params=new URLSearchParams({symbol,interval:tf,limit});
   if(endTime)params.set('endTime',endTime);
   const res=await fetch('https://fapi.binance.com/fapi/v1/klines?'+params,{signal});
@@ -44,6 +48,13 @@ export function cache(key,bars){
 }
 // One subscription per mounted instrument. REST and buffered packets never emit trading events.
 export function connect(symbol,tf,publish,onTick){
+  const source=native(tf);
+  if(source!==tf)return connect(symbol,source,state=>publish({...state,bars:combineBars(state.bars,source,tf)}),
+    (bar,prev,time,rows)=>{
+      const combined=combineBars(rows,source,tf);
+      if(combined.at(-1)?.time===Math.floor(bar.time/widths[tf])*widths[tf])
+        onTick(combined.at(-1),combined.at(-2),time,combined);
+    });
   const key=keyOf(symbol,tf);
   let bars=[],attempt=0,disposed=false,retry,release,lastUpdate=0;
   try{bars=JSON.parse(localStorage.getItem('um:'+key)||'[]')}catch{}

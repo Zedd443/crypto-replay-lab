@@ -38,3 +38,17 @@ def test_archive_fixed_path_and_csv(tmp_path,monkeypatch):
     c=create_app(tmp_path/'test.sqlite',seed=False).test_client()
     assert c.get('/api/archive/BTCUSDT/2024-01-01').data==b'open_time,open'
     assert c.get('/api/archive/BTC/2024-01-01').status_code==400
+
+def test_sql_matches_reference_with_partial_and_truncated_buckets(tmp_path):
+    from backend.engine import TF_MS, synthetic_candles, aggregate, MINUTE_MS
+    c=create_app(tmp_path/'sql.sqlite').test_client()
+    visible=synthetic_candles(12503)
+    s=c.post('/api/sessions',json={'cursor':len(visible)-1,'strict':True}).json
+    for tf in TF_MS:
+        expected=aggregate(visible,tf,s['clock_ms'],MINUTE_MS)
+        actual=c.get('/api/sessions/'+s['id']+'/candles?tf='+tf).json
+        assert actual['total_visible']==len(expected)
+        assert len(actual['candles'])==min(1200,len(expected))
+        for observed,reference in zip(actual['candles'],expected[-1200:]):
+            assert abs(observed.pop('volume')-reference.pop('volume'))<1e-6
+            assert observed==reference

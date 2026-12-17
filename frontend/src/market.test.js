@@ -23,3 +23,10 @@ test('higher timeframe excludes partial buckets and gaps and triggers once on cr
  assert.ok(check({direction:'cross above',level:11},bars,'1m'));
  assert.ok(!check({direction:'above',level:11},[...bars.slice(0,-1),{...bars.at(-1),complete:false}],'1m'));
 });
+import {combineBars} from './conditions.js';
+test('seven-minute live aggregation uses observed volume, including forming updates',()=>{
+ const bars=Array.from({length:11},(_,i)=>({time:i*60000,open:11,high:12,low:9,close:10,volume:4,complete:i!==10}));
+ const rows=combineBars(bars,'1m','7m');
+ assert.deepEqual(rows.map(b=>[b.time,b.volume,b.complete]),[[0,28,true],[420000,16,false]]);
+ assert.equal(combineBars(bars.slice(1,6),'1m','7m').length,0);
+});

@@ -73,6 +73,21 @@ export default function Live(){
 function Market({symbol,tf,rail,children}){
   const key=keyOf(symbol,tf);
   const [{bars,status,error,lastUpdate},publish]=useState({bars:[],status:'Offline'});
+  const [prior,keep]=useState([]),[loading,loadingOlder]=useState(false),[loadError,issue]=useState('');
+  const previousPage=useRef(null);
+  useEffect(()=>()=>previousPage.current?.abort(),[]);
+  const visible=React.useMemo(()=>prior.length&&bars.length?[...prior.filter(b=>b.time<bars[0].time),...bars]:bars,[prior,bars]);
+  async function older(){
+    if(loading||!visible.length)return;
+    loadingOlder(true);issue('');
+    const controller=new AbortController();previousPage.current=controller;
+    try{
+       const page=await history(symbol,tf,controller.signal,499,visible[0].time-1);
+       if(page.at(-1)?.time+width[tf]!==visible[0].time)throw Error('Missing bars before current window');
+       if(!controller.signal.aborted)keep([...page,...prior].slice(-4800));
+    }catch(e){if(!controller.signal.aborted)issue(e.message)}
+    finally{if(!controller.signal.aborted)loadingOlder(false)}
+  }
   const [drawings,save]=useSaved(key+':objects',[]);
   const [orders,trade]=useBook(key+':paper');
   const [rule,setRule]=useSaved(key+':alert',null);
@@ -114,9 +129,11 @@ function Market({symbol,tf,rail,children}){
     <div className="quote" role="status"><strong>{symbol} · USDⓈ-M</strong>
       <span className={live?'ok':'warning'}>{status} {error}</span>
       {last&&<>O {fmt(last.open)} H {fmt(last.high)} L {fmt(last.low)} C {fmt(price)} V {fmt(last.volume)} · {last.complete?'Closed':'Forming'}</>}
-      {live&&<span>{new Date(lastUpdate).toISOString().slice(11,19)} UTC</span>}</div>
+      {live&&<span>{new Date(lastUpdate).toISOString().slice(11,19)} UTC</span>}
+      {last&&<button disabled={loading||prior.length>=4800||!live} onClick={older}>{loading?'Loading…':'Earlier bars'}</button>}
+      {loadError&&<span className="warning">{loadError}</span>}</div>
     <div className={'chart-with-aside live-grid'+(rail?'':' wide')}>
-      {last?<ChartPanel candles={bars} sessionId={key} timeframe={tf} drawings={drawings} drawingMode={mode}
+      {last?<ChartPanel candles={visible} sessionId={key} timeframe={tf} drawings={drawings} drawingMode={mode}
         onDrawingMode={tool} selectedDrawing={selected} onSelectDrawing={select}
         onNewLine={d=>{const id=crypto.randomUUID();change([...drawings,{...d,id,timeframe:tf}]);select(id)}}
         onUpdateDrawing={(id,patch)=>change(drawings.map(d=>d.id===id?{...d,...patch}:d))}

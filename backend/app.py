@@ -394,15 +394,39 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         # Fetch only bars up to replay cursor. Never query an unobserved future candle.
         width = TF_MS[tf] // base_ms
         first = max(0,row["cursor"] + 1 - 1201 * width)
-        visible = db().execute(
-            "SELECT ts,open,high,low,close,volume FROM candles WHERE dataset_id=? AND seq BETWEEN ? AND ? ORDER BY seq",
-            (row["dataset_id"],first,row["cursor"])
-        ).fetchall()
-        clock = visible[-1]["ts"]+base_ms
-        aggregated = aggregate([dict(r) for r in visible],tf,clock,base_ms)
+        offset = THREE_DAYS_MS if tf=="1w" else 0
+        dataset = row["dataset_id"]
+        if width > 1:
+            # Reduce inside SQLite before crossing into Python. Both boundary
+            # joins use sequence numbers from the already truncated prefix.
+            visible = db().execute("""
+                WITH buckets AS (
+                    SELECT (ts+?)/? AS bucket, MIN(seq) AS lo, MAX(seq) AS hi,
+                           MAX(high) AS high, MIN(low) AS low, SUM(volume) AS volume
+                    FROM candles WHERE dataset_id=? AND seq BETWEEN ? AND ?
+                    GROUP BY bucket
+                )
+                SELECT bucket*?-? AS time, a.open, b.high, b.low, z.close, b.volume,
+                       z.ts AS last_ts
+                FROM buckets b
+                JOIN candles a ON a.dataset_id=? AND a.seq=b.lo
+                JOIN candles z ON z.dataset_id=? AND z.seq=b.hi
+                ORDER BY bucket
+            """,(offset,TF_MS[tf],dataset,first,row["cursor"],TF_MS[tf],offset,dataset,dataset)).fetchall()
+            clock = visible[-1]["last_ts"] + base_ms
+            aggregated = [dict(r) for r in visible]
+            for bar in aggregated:
+                del bar["last_ts"]
+                bar["complete"] = bar["time"] + TF_MS[tf] <= clock
+        else:
+            visible = db().execute(
+                "SELECT ts,open,high,low,close,volume FROM candles WHERE dataset_id=? AND seq BETWEEN ? AND ? ORDER BY seq",
+                (dataset,first,row["cursor"])
+            ).fetchall()
+            clock = visible[-1]["ts"]+base_ms
+            aggregated = aggregate(visible,tf,clock,base_ms)
         total = len(aggregated)
         if first:
-            offset = THREE_DAYS_MS if tf=="1w" else 0
             if width == 1:
                 total = row["cursor"]+1
             else:

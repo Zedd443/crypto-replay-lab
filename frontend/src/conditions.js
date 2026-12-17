@@ -43,3 +43,19 @@ export function check(rule,bars,tf){
  if(!Number.isFinite(rsi)||higher.at(-1).end<=c.time+width[tf]-width[rule.higher])return false;
  return rule.join==='OR'?ok||rsi>50:ok&&rsi>50;
 }
+
+// Include a forming tail only when every contributing base bar from the UTC
+// bucket boundary exists. Never reconstruct an unknown opening price.
+export function combineBars(rows,from,to){
+ if(from===to)return rows;
+ const out=aggregateClosed(rows,from,to);
+ const span=width[to],base=width[from],last=rows.at(-1);
+ if(!last)return out;
+ const time=Math.floor(last.time/span)*span;
+ if(out.at(-1)?.time===time)return out;
+ const group=rows.filter(b=>b.time>=time);
+ if(group.every((b,i)=>b.time===time+base*i))
+   out.push({time,open:group[0].open,close:last.close,volume:group.reduce((s,b)=>s+b.volume,0),
+     high:Math.max(...group.map(b=>b.high)),low:Math.min(...group.map(b=>b.low)),complete:false});
+ return out;
+}

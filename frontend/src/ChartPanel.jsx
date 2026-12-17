@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { createChart, BarSeries, AreaSeries, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } from 'lightweight-charts';
 import BracketOverlay from './BracketOverlay.jsx';
-import DrawingTools, {DRAWING_TOOLS} from './DrawingTools.jsx';
+import DrawingTools, {DRAWING_TOOLS,ToolIcon} from './DrawingTools.jsx';
 import ShapeOverlay from './ShapeOverlay.jsx';
 import {calculateIndicator, INDICATORS, INDICATOR_SETTINGS, DEFAULT_INDICATOR_OPTIONS} from './indicators.js';
 import {FIB_LEVELS} from './research.js';
+import {aggregateClosed} from './conditions.js';
+import Compare from './Compare.jsx';
+import {palette,preferences} from './Settings.jsx';
 import {studies} from './studies.js';
 import {chartRows} from './charts.js';
 import {TF_MILLISECONDS,futureSlots} from './ghostScenario.js';
@@ -15,8 +18,28 @@ export default function ChartPanel(props){
   const [type,setType]=React.useState(()=>localStorage.getItem('crl-type')||'Candles');
   return <Chart key={type} {...props} type={type} changeType={value=>{localStorage.setItem('crl-type',value);setType(value)}}/>;
 }
-function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
+function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings:objects, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
   selectedDrawing, onSelectDrawing, orders=[], onSignalSelection }) {
+  const count=preferences().columns;
+  const [magnet,snap]=React.useState(()=>localStorage.getItem('crl-magnet')==='true');
+  const magnetRef=useRef(magnet);magnetRef.current=magnet;
+  const [flags,setFlags]=React.useState(()=>JSON.parse(localStorage.getItem('layer:'+sessionId)||'{}'));
+  React.useEffect(()=>setFlags(JSON.parse(localStorage.getItem('layer:'+sessionId)||'{}')),[sessionId]);
+  function flag(id,name){
+    const next={...flags,[id]:{...flags[id],[name]:!flags[id]?.[name]}};
+    setFlags(next);localStorage.setItem('layer:'+sessionId,JSON.stringify(next));
+  }
+  const drawings=React.useMemo(()=>objects.filter(d=>!flags[d.id]?.hidden)
+    .map(d=>flags[d.id]?.locked?{...d,locked:true}:d),[objects,flags]);
+  React.useEffect(()=>{
+    const outside=e=>{
+      if(e.key==='Escape'||e.type==='pointerdown'&&!e.target.closest('.chart-drawing-tools')){
+        setIndicatorMenu(false);setDrawingListOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',outside);
+    return ()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',outside)};
+  },[]);
   const rootRef = useRef(null);
   const chartRef = useRef(null);
   const candleSeriesRef = useRef(null);
@@ -53,9 +76,38 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
     const marker=INDICATORS.find(([id,,kind])=>kind==='marker'&&enabled.includes(id));
     if(marker)onSignalSelection?.({id:marker[0],parameters:parameters[marker[0]]});
   },[enabled,parameters,onSignalSelection]);
-  const activeIndicators=React.useMemo(()=>INDICATORS.filter(([id])=>enabled.includes(id))
-    .map(([id,label,kind])=>({id,label,kind,...calculateIndicator(id,candles,parameters[id])})),
-    [enabled,candles,parameters]);
+  const catalog=React.useMemo(()=>{
+    const copies=enabled.filter(key=>key.includes('#')).flatMap(key=>{
+      const item=INDICATORS.find(row=>row[0]===key.split('#')[0]);
+      return item?[[key,item[1]+' · '+key.split('#')[1],...item.slice(2)]]:[];
+    });
+    return [...INDICATORS,...copies];
+  },[enabled]);
+  const activeIndicators=React.useMemo(()=>enabled.flatMap(id=>{
+    const item=catalog.find(row=>row[0]===id);
+    if(!item)return [];
+    const [,label,kind]=item,opts=parameters[id]||{},base=id.split('#')[0];
+    let rows=candles;
+    if(opts.higher&&TF_MILLISECONDS[opts.higher]>TF_MILLISECONDS[timeframe]&&TF_MILLISECONDS[opts.higher]%TF_MILLISECONDS[timeframe]===0){
+      rows=aggregateClosed(candles,timeframe,opts.higher).map(c=>({...c,time:c.end-TF_MILLISECONDS[timeframe]}));
+    }
+    const source=opts.source||'close';
+    if(source!=='close')rows=rows.map(c=>({...c,close:c[source]}));
+    return [{id,label,kind,...calculateIndicator(base,rows,opts)}];
+  }),[enabled,candles,parameters,catalog,timeframe]);
+  function duplicate(id){
+    const base=id.split('#')[0];
+    let suffix=2;while(enabled.includes(base+'#'+suffix))suffix++;
+    const key=base+'#'+suffix;
+    setParameters({...parameters,[key]:{...parameters[id],color:'#c99aff'}});
+    setEnabled([...enabled,key]);
+  }
+  function moveUp(id){
+    const index=enabled.indexOf(id),next=enabled.slice();
+    if(index<1)return;
+    [next[index],next[index-1]]=[next[index-1],next[index]];
+    setEnabled(next);
+  }
   React.useEffect(()=>{try{localStorage.setItem('crl-enabled-indicators',JSON.stringify(enabled));}catch{/* ignored */}},[enabled]);
   React.useEffect(()=>{try{localStorage.setItem('crl-indicator-settings',JSON.stringify(parameters));}catch{/* ignored */}},[parameters]);
   const updateParameter=(id,key,value)=>setParameters(old=>({...old,[id]:{...(old[id]||{}),[key]:Number(value)}}));
@@ -98,7 +150,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
   const chooseColor=value=>{
     setDrawingColor(value);
     try{localStorage.setItem('crl-drawing-color',value);}catch{/* ignored */}
-    if(chosen)onUpdateDrawing(chosen.id,{color:value});
+    if(chosen&&!chosen.locked)onUpdateDrawing(chosen.id,{color:value});
   };
   busyRef.current = busy;
   React.useEffect(()=>{
@@ -119,14 +171,14 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
       if(event.key==='Enter'&&drawingModeRef.current==='polyline'&&polyPoints.current.length>=3){
         event.preventDefault();finishPolyline.current?.();return;
       }
-      if(['Delete','Backspace'].includes(event.key)&&selectedDrawing&&!busy){
+      if(['Delete','Backspace'].includes(event.key)&&selectedDrawing&&!busy&&!chosen?.locked){
         event.preventDefault();onRemoveDrawing?.(selectedDrawing);
         setSelectedDrawing(null);
       }
     };
     document.addEventListener('keydown',handler);
     return()=>document.removeEventListener('keydown',handler);
-  },[selectedDrawing,busy,onRemoveDrawing,onSelectDrawing]);
+  },[selectedDrawing,busy,onRemoveDrawing,onSelectDrawing,chosen]);
   const resetAnchor = () => {
     firstAnchor.current = null;
     polyPoints.current=[];
@@ -155,20 +207,19 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
 
   useEffect(() => {
     if (!rootRef.current) return;
+    const colors=palette();
     const chart = createChart(rootRef.current, {
       autoSize: true,
-      layout: { background: { color: '#101b2e' }, textColor: '#AFC0D5' },
-      grid: { vertLines: { color: '#233047' }, horzLines: { color: '#233047' } },
+      ...colors.chart,
       crosshair: { mode: CrosshairMode.Normal },
-      timeScale: { borderColor: '#33465e', timeVisible: true, secondsVisible: false },
+      timeScale: { ...colors.chart.timeScale,borderColor: '#33465e', timeVisible: true, secondsVisible: false },
       rightPriceScale: { borderColor: '#33465e', autoScale: true },
       handleScroll: true, handleScale: true,
     });
     const series = chart.addSeries(types[type], {
       color:'#6da7ff',lineColor:'#6da7ff',lineWidth:2,
       topColor:'#528cff55',bottomColor:'#528cff08',
-      upColor: '#42B891', downColor: '#E17978',
-      wickUpColor: '#42B891', wickDownColor: '#E17978',
+      ...colors.series,
       borderVisible: false, priceLineVisible: true,
     });
     const volume = chart.addSeries(HistogramSeries, {
@@ -187,13 +238,20 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
     const pane=chart.panes()[0].getHTMLElement();
     let pointerStart=null;
     let dragStart=null;
+    function priceAt(time,y){
+      const price=series.coordinateToPrice(y);
+      if(!magnetRef.current||price==null)return price;
+      const bar=candlesRef.current.find(c=>c.time===time*1000);
+      if(!bar)return price;
+      return [bar.open,bar.high,bar.low,bar.close].reduce((a,b)=>Math.abs(b-price)<Math.abs(a-price)?b:a);
+    }
     const point=(event)=>{
       const bounds=pane.getBoundingClientRect(),scale=chart.timeScale();
       const x=event.clientX-bounds.left-chart.priceScale('left').width();
       const y=event.clientY-bounds.top;
       if(x<0||x>=scale.width()||y<0||y>=bounds.height)return null;
       const time=scale.coordinateToTime(x);
-      const price=series.coordinateToPrice(y);
+      const price=priceAt(time,y);
       return typeof time==='number'&&Number.isFinite(price)&&price>0?
         {time:time*1000,price}:null;
     };
@@ -282,7 +340,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
       if(x<0 || x>=scale.width() || y<0 || y>=bounds.height)return;
       const time=scale.coordinateToTime(x);
       if(typeof time!=='number')return;
-      const price=series.coordinateToPrice(y);
+      const price=priceAt(time,y);
       if (price == null || !Number.isFinite(price) || price<=0) return;
       if (drawingModeRef.current === 'horizontal') {
         onNewLineRef.current({kind:'horizontal',price});
@@ -378,6 +436,9 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
       if(saved&&Number.isFinite(saved.from)&&Number.isFinite(saved.to)){
         scale.setVisibleLogicalRange(saved);
       }else showRecent(chart,candles.length,hasOpenPosition);
+    }else if(visible&&streaming&&prev.first&&candles[0]?.time<prev.first.time){
+      const shift=candles.findIndex(c=>c.time===prev.first.time);
+      if(shift>=0)scale.setVisibleLogicalRange({from:visible.from+shift,to:visible.to+shift});
     }else if(visible&&visible.to>=prev.length-1&&last!==prev.last){
       const shift=ohlc.length-prev.length;
       scale.setVisibleLogicalRange({from:visible.from+shift,to:visible.to+shift});
@@ -529,7 +590,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
     showRecent(chart,candles.length,hasOpenPosition);
   };
 
-  return <div className="chart-frame">
+  return <div className={"chart-group layout-"+count}><div className="chart-frame">
     <div ref={rootRef} className="chart-area" aria-label="Interactive replay candlestick chart" />
     {paperPosition?.status==='open'&&<BracketOverlay key={paperPosition.id} position={paperPosition} chart={chartRef}
       series={candleSeriesRef} candles={candles} disabled={positionLocked||paperPosition.status!=='open'}
@@ -554,7 +615,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
       </button>
       <button aria-expanded={drawingListOpen} aria-controls="chart-drawing-list"
         disabled={!sessionId} onClick={()=>{setDrawingListOpen(open=>!open);setIndicatorMenu(false);setToolMenu(false);}}>
-        Drawings ({drawings.length})
+        Drawings ({objects.length})
       </button>
       <button aria-expanded={indicatorMenu} aria-controls="chart-indicators"
         onClick={()=>{setIndicatorMenu(open=>!open);setDrawingListOpen(false);setToolMenu(false);}}>Indicators ({enabled.length})</button>
@@ -570,7 +631,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
             if(t){setEnabled(t.enabled);setParameters(t.parameters)}
           }}>Load template</button>
         </div>
-        {INDICATORS.filter(([id,label,kind,category])=>{
+        {catalog.filter(([id,label,kind,category])=>{
           if(filter==='Favorites'&&!stars.includes(id)||filter==='Enabled'&&!enabled.includes(id))return false;
           if(filter==='Referenced'&&(!studies[id]||studies[id].ref==='experimental'))return false;
           if(filter==='Warm'&&(!studies[id]||candles.length<=(parameters[id]?.length||20)))return false;
@@ -582,7 +643,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
           </button>
           <label><input type="checkbox" checked={enabled.includes(id)} onChange={()=>toggleIndicator(id,kind)}/>
           {label}</label>
-          {enabled.includes(id)&&<div className="indicator-params">{(INDICATOR_SETTINGS[id]||[]).map(
+          {enabled.includes(id)&&<div className="indicator-params">{(INDICATOR_SETTINGS[id.split('#')[0]]||[]).map(
             ([key,title,base,min,max])=><label key={key} title={title}>{title}
               <input type="number" step={['deviation','minGap','threshold'].includes(key)?0.1:1}
                 min={min} max={max} value={parameters[id]?.[key]??base}
@@ -593,7 +654,21 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
               <select aria-label={'Line style '+label} value={parameters[id]?.style||0} onChange={e=>updateParameter(id,'style',e.target.value)}>
                 <option value="0">Solid</option><option value="1">Dotted</option><option value="2">Dashed</option>
               </select></>}
-            <button onClick={()=>setParameters({...parameters,[id]:DEFAULT_INDICATOR_OPTIONS[id]})}>Reset study</button>
+            {kind!=='marker'&&<>
+              <button onClick={()=>duplicate(id)}>Add copy</button>
+              <button disabled={enabled.indexOf(id)<1} onClick={()=>moveUp(id)}>Move up</button>
+              <select aria-label={'Input price '+label} value={parameters[id]?.source||'close'}
+                onChange={e=>setParameters({...parameters,[id]:{...parameters[id],source:e.target.value}})}>
+                {['close','open','high','low'].map(source=><option key={source}>{source}</option>)}
+              </select>
+              <select aria-label={'Timeframe '+label} value={parameters[id]?.higher||''}
+                onChange={e=>setParameters({...parameters,[id]:{...parameters[id],higher:e.target.value}})}>
+                <option value="">Chart TF</option>
+                {Object.keys(TF_MILLISECONDS).filter(t=>TF_MILLISECONDS[t]>TF_MILLISECONDS[timeframe]&&TF_MILLISECONDS[t]%TF_MILLISECONDS[timeframe]===0).map(t=>
+                  <option value={t} key={t}>{t} closed</option>)}
+              </select>
+            </>}
+            <button onClick={()=>setParameters({...parameters,[id]:DEFAULT_INDICATOR_OPTIONS[id.split("#")[0]]})}>Reset study</button>
           </div>}
           {studies[id]&&<small>{studies[id].category} · {studies[id].ref} · {(parameters[id]?.length||20)+1} bars · OHLCV</small>}
         </div>)}
@@ -615,18 +690,28 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
           <label><input type="checkbox" checked={showArchived} onChange={e=>setShowArchived(e.target.checked)}/> Show archived plans ({archived.size})</label>
           <label><input type="checkbox" checked={showClosedMarkers} onChange={toggleClosedHistory}/> Show trade history markers (entry + exit)</label>
         </div>
-        {drawings.length===0?<p>No drawings at this cursor</p>:<>
-          <ul>{drawings.map(d=>{
+        {objects.length===0?<p>No drawings at this cursor</p>:<>
+          <ul>{objects.map(d=>{
             const label=(DRAWING_TOOLS.find(tool=>tool.id===d.kind)?.label||d.kind)+' '+d.timeframe+' / '+d.price.toLocaleString();
             return <li key={d.id} className={archived.has(d.id)?'drawing-archived':''}>
               <button aria-pressed={selectedDrawing===d.id}
                 onClick={()=>setSelectedDrawing(selectedDrawing===d.id?null:d.id)}>{label}</button>
               {archived.has(d.id)&&<span className="drawing-archived-label">Archived</span>}
-              <button aria-label={'Delete '+label} disabled={busy}
+              <button aria-label={'Visibility '+label} onClick={()=>flag(d.id,'hidden')}>{flags[d.id]?.hidden?'Show':'Hide'}</button>
+              <button aria-label={'Lock '+label} onClick={()=>flag(d.id,'locked')}>{flags[d.id]?.locked?'Unlock':'Lock'}</button>
+              <button disabled={busy||d.timeframe!==timeframe} aria-label={'Duplicate '+label} onClick={()=>{
+                const copy={...d};delete copy.id;
+                if(d.kind!=='vertical'){
+                  for(const k of ['price','end_price','take_profit'])if(copy[k])copy[k]*=1.002;
+                  if(copy.points)copy.points=copy.points.map(p=>({...p,price:p.price*1.002}));
+                }else copy.anchor_start+=TF_MILLISECONDS[timeframe];
+                onNewLine(copy);
+              }}>Copy</button>
+              <button aria-label={'Delete '+label} disabled={busy||flags[d.id]?.locked}
                 onClick={()=>onRemoveDrawing(d.id)}>Delete</button>
             </li>;
           })}</ul>
-          <button className="clear-drawings" disabled={busy}
+          <button className="clear-drawings" disabled={busy||objects.some(d=>flags[d.id]?.locked)}
             onClick={()=>{if(window.confirm('Clear all drawings at this replay cursor?'))onRemoveDrawing();}}>
             Clear drawings
           </button>
@@ -634,11 +719,13 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
       </section>}
     </div>
     <div className="drawing-color-control" title="Default drawing color or selected drawing color">
+      <button aria-label="OHLC magnet" title="Snap new anchors to nearest OHLC" aria-pressed={magnet}
+        onClick={()=>{snap(!magnet);localStorage.setItem('crl-magnet',String(!magnet))}}><ToolIcon kind="magnet"/></button>
       <label>{chosen?'Selected color':'Drawing color'} <input aria-label="Drawing color"
         type="color" value={chosen?.color||drawingColor} onChange={e=>chooseColor(e.target.value)}/></label>
       {chosen?.kind==='trendline'&&<label className="trend-extend-control">Extend
         <select aria-label="Trendline extend mode" value={chosen.extend_mode||'none'}
-          disabled={busy||positionLocked}
+          disabled={busy||positionLocked||chosen.locked}
           onChange={e=>onUpdateDrawing(chosen.id,{extend_mode:e.target.value})}>
           <option value="none">Segment</option><option value="left">Left</option>
           <option value="right">Right</option><option value="both">Both</option>
@@ -677,6 +764,8 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
         {fullscreen?'Exit fullscreen':'Fullscreen'}
       </button>
     </div>
+  </div>
+  {count>1&&<Compare main={chartRef} mainSeries={candleSeriesRef} bars={candles} tf={timeframe} count={count}/>}
   </div>;
 }
 

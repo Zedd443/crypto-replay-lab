@@ -172,7 +172,7 @@ export default function ShapeOverlay({chart,series,drawings,selected,onSelect,on
     if(!editable(d.kind)){
       event.preventDefault();event.stopPropagation();onSelect?.(d.id);return;
     }
-    if(disabled)return;
+    if(disabled||d.locked)return;
     event.preventDefault();event.stopPropagation();
     onSelect?.(d.id);
     el.setPointerCapture(event.pointerId);

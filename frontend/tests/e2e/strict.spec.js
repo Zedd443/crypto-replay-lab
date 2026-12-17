@@ -30,3 +30,22 @@ test('UTC run, indicator panes, advanced fills, reload and session review',async
  await expect(page.getByText('Rank IC')).toBeVisible();
  expect(errors).toEqual([]);
 });
+test('settings, linked intervals, secondary study instances and phone viewport',async({page})=>{
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/#/settings');
+ await page.getByRole('combobox',{name:'Charts'}).selectOption('4');
+ await page.getByLabel('Light theme').click();
+ await page.locator('[href="#/replay"]').click();
+ await expect(page.locator('.comparison')).toHaveCount(3);
+ await expect(page.locator('.comparison canvas').first()).toBeVisible();
+ await page.getByRole('button',{name:'Indicators (1)'}).click();
+ await page.getByText('Add copy').click();
+ await expect(page.getByRole('button',{name:'Indicators (2)'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await page.mouse.move(230,310);await page.mouse.wheel(0,-120);
+ await page.setViewportSize({width:390,height:844});
+ await expect.poll(()=>page.evaluate(()=>document.body.scrollWidth)).toBe(390);
+ await page.locator('[href="#/settings"]').click();
+ await expect(page.getByLabel('Light theme')).toBeChecked();
+ expect(errors).toEqual([]);
+});

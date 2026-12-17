@@ -5,6 +5,7 @@ import OrderPanel from './OrderPanel.jsx';
 import ResearchPanel from './ResearchPanel.jsx';
 
 import DataTools from './DataTools.jsx';
+import Settings,{preferences} from './Settings.jsx';
 import Live from './Live.jsx';
 import {TF_MILLISECONDS} from './ghostScenario.js';
 const TFS=Object.keys(TF_MILLISECONDS).sort((a,b)=>TF_MILLISECONDS[a]-TF_MILLISECONDS[b]);
@@ -19,18 +20,19 @@ async function api(path,options) {
 const post=(path,body)=>api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 
 export default function App(){
+  const [settings,apply]=useState(preferences);
   const [page,route]=useState(location.hash);
   useEffect(()=>{
     const change=()=>route(location.hash);
     window.addEventListener('hashchange',change);
     return ()=>window.removeEventListener('hashchange',change);
   },[]);
-  const mode=page.slice(2)||'replay';
-  return <div className="app">
+  const mode=['live','replay','data','research','settings'].includes(page.slice(2))?page.slice(2):'replay';
+  return <div className={'app'+(settings.light?' light':'')} style={{zoom:settings.scale/100,'--rail':settings.rail+'px'}}>
     <header className="topbar"><strong className="brand">REPLAY LAB</strong>
-      <nav>{['live','replay','research','data'].map(x=><a key={x} href={'#/'+x} aria-current={mode===x?'page':undefined}>{x}</a>)}</nav>
+      <nav>{['live','replay','research','data','settings'].map(x=><a key={x} href={'#/'+x} aria-current={mode===x?'page':undefined}>{x}</a>)}</nav>
     </header>
-    {mode==='live'?<Live/>:<Replay mode={mode}/>}
+    {mode==='settings'?<Settings settings={settings} onChange={next=>{apply(next);localStorage.setItem('crl-settings',JSON.stringify(next))}}/>:mode==='live'?<Live/>:<Replay mode={mode}/>}
   </div>;
 }
 function Replay({mode}) {
@@ -342,7 +344,7 @@ function Replay({mode}) {
             {syncStatus&&<span className="muted" role="status">{syncStatus}</span>}
           </div>
         </div>
-        <div className="chart-with-aside">
+        <div className={'chart-with-aside'+(showOrders?'':' hidden-ticket')}>
           <ChartPanel strict={session?.strict} candles={candles} timeframe={tf} sessionId={session?.id}
             drawings={drawings} drawingMode={drawingMode} onNewLine={addLine} onUpdateDrawing={updateDrawing} busy={busy}
             selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing} orders={orders}
@@ -352,7 +354,7 @@ function Replay({mode}) {
             paperPosition={activePosition} onAdjustPosition={adjustPosition}
             positionLocked={busy||session?.cursor!==session?.max_seen_cursor}
             onTradeShortcut={openTradeShortcut}/>
-          <aside className="trade-rail" aria-label="Paper trade controls">
+          {showOrders&&<aside className="trade-rail" aria-label="Paper trade controls">
             <div className="rail-heading"><strong>TRADE CONTROL</strong><span>PAPER ONLY</span></div>
             {showOrders&&session?<OrderPanel orders={orders} busy={busy} session={session}
               onPlace={placeOrder} onManage={manageOrder} activePosition={activePosition?.id}
@@ -361,7 +363,7 @@ function Replay({mode}) {
               markPrice={candles.at(-1)?.close}/>:
               <button onClick={()=>setShowOrders(true)}>Show trade controls</button>}
             {session?.strict&&<ReplayTicket key={session.id} session={session} price={candles.at(-1)?.close} busy={busy} tf={tf}/>}
-          </aside>
+          </aside>}
           <aside className="sideinfo">
             <div className="small-label">REPLAY CLOCK</div>
             <div className="clock">{blind?'DATE HIDDEN':date}</div>

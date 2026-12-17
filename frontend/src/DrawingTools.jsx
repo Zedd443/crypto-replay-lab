@@ -1,21 +1,25 @@
 import React, {useEffect,useRef,useState} from 'react';
 
 export const DRAWING_TOOLS=[
-  {id:'trendline',label:'Trendline',icon:'\u2571',key:'T',group:'Lines'},
-  {id:'polyline',label:'Multi-point trendline',icon:'⌁',key:'P',group:'Lines'},
-  {id:'horizontal',label:'Horizontal line',icon:'\u2501',key:'H',group:'Lines'},
-  {id:'horizontal_ray',label:'Horizontal ray',icon:'\u2192',key:'J',group:'Lines'},
-  {id:'vertical',label:'Vertical line',icon:'\u2503',key:'V',group:'Lines'},
-  {id:'rectangle',label:'Rectangle',icon:'\u25ad',key:'R',group:'Shapes'},
-  {id:'fib',label:'Fibonacci retracement',icon:'≡',key:'F',group:'Shapes'},
-  {id:'ghost_feed',label:'Ghost Feed drawing',icon:'♧',key:'G',group:'Forecast'},
-  {id:'long',label:'Long R:R drawing',icon:'L',key:'L',group:'Paper trading'},
-  {id:'short',label:'Short R:R drawing',icon:'S',key:'S',group:'Paper trading'},
+  {id:'trendline',label:'Trendline',key:'T',group:'Lines'},
+  {id:'polyline',label:'Multi-point trendline',key:'P',group:'Lines'},
+  {id:'horizontal',label:'Horizontal line',key:'H',group:'Lines'},
+  {id:'horizontal_ray',label:'Horizontal ray',key:'J',group:'Lines'},
+  {id:'vertical',label:'Vertical line',key:'V',group:'Lines'},
+  {id:'rectangle',label:'Rectangle',key:'R',group:'Shapes'},
+  {id:'fib',label:'Fibonacci retracement',key:'F',group:'Shapes'},
+  {id:'ghost_feed',label:'Ghost Feed drawing',key:'G',group:'Forecast'},
+  {id:'long',label:'Long R:R drawing',key:'L',group:'Paper trading'},
+  {id:'short',label:'Short R:R drawing',key:'S',group:'Paper trading'},
 ];
-function ToolIcon({kind}){
+export function ToolIcon({kind}){
   const common={fill:'none',stroke:'currentColor',strokeWidth:1.75,
     strokeLinecap:'round',strokeLinejoin:'round'};
   const elements={
+    magnet:<><path d="M4 4v9a8 8 0 0 0 16 0V4h-5v9a3 3 0 0 1-6 0V4Z"/><path d="M4 9h5m6 0h5"/></>,
+    star:<path d="m12 3 3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z"/>,
+    grip:<path d="M9 5v1m6-1v1M9 12v1m6-1v1M9 19v1m6-1v1" strokeWidth="3"/>,
+    down:<path d="m6 9 6 6 6-6"/>,
     trendline:<><path d="M4 19 20 5"/><circle cx="4" cy="19" r="2"/><circle cx="20" cy="5" r="2"/></>,
     polyline:<><path d="m3 17 6-9 6 6 6-10"/><circle cx="3" cy="17" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="21" cy="4" r="1.5"/></>,
     horizontal:<><path d="M2 12h20"/><circle cx="12" cy="12" r="2"/></>,
@@ -104,7 +108,7 @@ export default function DrawingTools({strict,open,onOpen,mode,disabled,onSelect,
     <div className="drawing-picker" ref={menu}>
       <button type="button" aria-controls="drawing-tool-menu" aria-expanded={open}
         disabled={disabled&&!open} onClick={()=>onOpen(!open)}>
-        {active?active.label:'Drawing tools'} <span aria-hidden="true">&#9662;</span>
+        {active?active.label:'Drawing tools'} <ToolIcon kind="down"/>
       </button>
       {open&&<div id="drawing-tool-menu" className="drawing-tool-menu" aria-label="Drawing tool choices">
         {['Lines','Shapes','Forecast','Paper trading'].map(group=><section key={group} aria-label={group}>
@@ -115,7 +119,7 @@ export default function DrawingTools({strict,open,onOpen,mode,disabled,onSelect,
             </button>
             <button type="button" aria-label={'Favorite '+tool.label} aria-pressed={favorites.includes(tool.id)}
               title={'Favorite '+tool.label} onClick={()=>toggleFavorite(tool.id)}>
-              {favorites.includes(tool.id)?'\u2605':'\u2606'}
+              <ToolIcon kind="star"/>
             </button>
           </div>)}
         </section>)}
@@ -125,7 +129,7 @@ export default function DrawingTools({strict,open,onOpen,mode,disabled,onSelect,
       style={{transform:'translate('+offset.x+'px,'+offset.y+'px)'}}>
       <button type="button" className="drawing-grip" aria-label="Move shortcuts" title="Drag to move shortcuts"
         onPointerDown={startDrag} onPointerMove={move} onPointerUp={()=>{grab.current=null;}}
-        onPointerCancel={()=>{grab.current=null;}}>&#8942;</button>
+        onPointerCancel={()=>{grab.current=null;}}><ToolIcon kind="grip"/></button>
       {pinned.map(tool=><button key={tool.id} type="button" aria-label={'Shortcut '+tool.label}
         title={tool.label+' (Alt+'+tool.key+')'} disabled={disabled}
         aria-pressed={mode===(tool.id==='long'?'long_position':tool.id==='short'?'short_position':tool.id)} className={'shortcut-'+tool.id} onClick={()=>choose(tool)}><ToolIcon kind={tool.id}/></button>)}

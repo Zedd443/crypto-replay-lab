@@ -1,9 +1,10 @@
+import {History,Layers,ChartNoAxesCombined,Camera,Download,Maximize,Minimize,Scan,RotateCcw,X,SlidersHorizontal} from 'lucide-react';
 import React, { useEffect, useRef } from 'react';
 import { createChart, BarSeries, AreaSeries, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } from 'lightweight-charts';
 import BracketOverlay from './BracketOverlay.jsx';
 import DrawingTools, {DRAWING_TOOLS,ToolIcon} from './DrawingTools.jsx';
 import ShapeOverlay from './ShapeOverlay.jsx';
-import {calculateIndicator, INDICATORS, INDICATOR_SETTINGS, DEFAULT_INDICATOR_OPTIONS} from './indicators.js';
+import {searchStudies,calculateIndicator, INDICATORS, INDICATOR_SETTINGS, DEFAULT_INDICATOR_OPTIONS} from './indicators.js';
 import {FIB_LEVELS} from './research.js';
 import {aggregateClosed} from './conditions.js';
 import Compare from './Compare.jsx';
@@ -18,7 +19,7 @@ export default function ChartPanel(props){
   const [type,setType]=React.useState(()=>localStorage.getItem('crl-type')||'Candles');
   return <Chart key={type} {...props} type={type} changeType={value=>{localStorage.setItem('crl-type',value);setType(value)}}/>;
 }
-function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings:objects, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
+function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sessionId, drawings:objects, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
   selectedDrawing, onSelectDrawing, orders=[], onSignalSelection }) {
   const count=preferences().columns;
   const [magnet,snap]=React.useState(()=>localStorage.getItem('crl-magnet')==='true');
@@ -61,10 +62,19 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
   const [stars,star]=React.useState(()=>JSON.parse(localStorage.getItem('study-stars')||'[]'));
   const [filter,filterBy]=React.useState('All');
   const [query,search]=React.useState("");
+  const [editing,editStudy]=React.useState(null);
   const [indicatorMenu,setIndicatorMenu] = React.useState(false);
+  useEffect(()=>{
+    if(!indicatorMenu){search('');filterBy('All');editStudy(null)}
+  },[indicatorMenu]);
   const [enabled,setEnabled] = React.useState(()=>{
     try{return JSON.parse(localStorage.getItem('crl-enabled-indicators')||'["ema"]');}catch{return ['ema'];}
   });
+  useEffect(()=>{
+    if(!plot)return;
+    setEnabled(ids=>ids.includes(plot)?ids:[...ids,plot]);
+    clearPlot();
+  },[plot,clearPlot]);
   const [parameters,setParameters]=React.useState(()=>{
     try{return {...DEFAULT_INDICATOR_OPTIONS,...JSON.parse(localStorage.getItem('crl-indicator-settings')||'{}')};}
     catch{return DEFAULT_INDICATOR_OPTIONS;}
@@ -93,7 +103,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
     }
     const source=opts.source||'close';
     if(source!=='close')rows=rows.map(c=>({...c,close:c[source]}));
-    return [{id,label,kind,...calculateIndicator(base,rows,opts)}];
+    return [{id,label,kind,bars:rows.length,...calculateIndicator(base,rows,opts)}];
   }),[enabled,candles,parameters,catalog,timeframe]);
   function duplicate(id){
     const base=id.split('#')[0];
@@ -111,7 +121,7 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
   React.useEffect(()=>{try{localStorage.setItem('crl-enabled-indicators',JSON.stringify(enabled));}catch{/* ignored */}},[enabled]);
   React.useEffect(()=>{try{localStorage.setItem('crl-indicator-settings',JSON.stringify(parameters));}catch{/* ignored */}},[parameters]);
   const updateParameter=(id,key,value)=>setParameters(old=>({...old,[id]:{...(old[id]||{}),[key]:Number(value)}}));
-  const toggleIndicator=(id,kind)=>setEnabled(previous=>{
+  const toggleIndicator=id=>setEnabled(previous=>{
     if(previous.includes(id))return previous.filter(value=>value!==id);
     return [...previous,id];
   });
@@ -414,6 +424,11 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
     // This grants drawing anchors and timeToCoordinate positions past the replay frontier.
     const streaming=sessionId?.startsWith("binance:");
     const slots=streaming?[]:futureSlots(candles.at(-1)?.time,timeframe).map(t=>({time:t/1000}));
+    if(candles.length&&displayedRef.current.key!==sessionId+':'+timeframe){
+      const price=candles.at(-1).close;
+      const precision=price>=100?2:Math.min(10,Math.max(4,5-Math.floor(Math.log10(price))));
+      series.applyOptions({priceFormat:{type:'price',precision,minMove:10**-precision}});
+    }
     const chartData=[...ohlc,...slots];
     const volumeBars=candles.map(c=>({
       time:c.time/1000,value:c.volume,color:c.close>=c.open?'#286c61':'#784448'
@@ -557,8 +572,9 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
         let series=indicatorSeries.current.get(key);
         if(!series){
           series=chart.addSeries(line.kind==='histogram'?HistogramSeries:LineSeries,{
-            color:line.color,lineWidth:1,title:line.label,priceLineVisible:false,
-            lastValueVisible:true,crosshairMarkerVisible:false,
+            color:line.color,lineWidth:2,title:"",priceLineVisible:false,
+            lastValueVisible:true,crosshairMarkerVisible:true,
+            ...(pane?{priceFormat:{type:'custom',minMove:1e-10,formatter:n=>String(+n.toPrecision(5))}}:{}),
           },pane);
           indicatorSeries.current.set(key,series);
         }
@@ -567,6 +583,8 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
         series.setData(line.points);
       }
     }
+    const panes=chart.panes();
+    if(panes.length>1&&panes[0].getStretchFactor()===1)panes[0].setStretchFactor(3);
     // Signal and executed-trade markers share the main candlestick series.
   },[activeIndicators]);
 
@@ -607,20 +625,17 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
         aria-pressed={showClosedMarkers} aria-label="Show trade history on chart"
         title={showClosedMarkers?'Hide completed trade entry/exit markers':'Show completed trade entry/exit markers'}
         onClick={toggleClosedHistory}>
-        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor"
-          strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 12a8 8 0 1 0 2-5.3M4 4v4h4M12 7v5l3 2"/>
-        </svg>
-        Trade history {showClosedMarkers?'On':'Off'}
+        <History/><span className="history-state">{showClosedMarkers?'On':'Off'}</span>
       </button>
       <button aria-expanded={drawingListOpen} aria-controls="chart-drawing-list"
         disabled={!sessionId} onClick={()=>{setDrawingListOpen(open=>!open);setIndicatorMenu(false);setToolMenu(false);}}>
-        Drawings ({objects.length})
+        <Layers/><span>Drawings ({objects.length})</span>
       </button>
       <button aria-expanded={indicatorMenu} aria-controls="chart-indicators"
-        onClick={()=>{setIndicatorMenu(open=>!open);setDrawingListOpen(false);setToolMenu(false);}}>Indicators ({enabled.length})</button>
+        onClick={()=>{setIndicatorMenu(open=>!open);setDrawingListOpen(false);setToolMenu(false);}}><ChartNoAxesCombined/>Indicators ({enabled.length})</button>
       {indicatorMenu&&<section id="chart-indicators" className="chart-drawing-list indicator-list" aria-label="Indicators">
-        <input placeholder="Search studies" aria-label="Search studies" value={query} onChange={e=>search(e.target.value)}/>
+        <header><strong>Indicators</strong><button aria-label="Close studies" onClick={()=>setIndicatorMenu(false)}><X/></button></header>
+        <input autoFocus placeholder="Search studies"  aria-label="Search studies" value={query} onChange={e=>search(e.target.value)}/>
         <select value={filter} aria-label="Study filter" onChange={e=>filterBy(e.target.value)}>
           {['All','Favorites','Enabled','Referenced','Warm'].map(f=><option key={f}>{f}</option>)}
         </select>
@@ -631,19 +646,21 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
             if(t){setEnabled(t.enabled);setParameters(t.parameters)}
           }}>Load template</button>
         </div>
-        {catalog.filter(([id,label,kind,category])=>{
+        {searchStudies(catalog.filter(([id])=>{
           if(filter==='Favorites'&&!stars.includes(id)||filter==='Enabled'&&!enabled.includes(id))return false;
           if(filter==='Referenced'&&(!studies[id]||studies[id].ref==='experimental'))return false;
           if(filter==='Warm'&&(!studies[id]||candles.length<=(parameters[id]?.length||20)))return false;
-          return [id,label,kind,category].join(' ').toLowerCase().includes(query.toLowerCase());
-        }).sort((a,b)=>Number(enabled.includes(b[0]))-Number(enabled.includes(a[0]))).map(([id,label,kind])=><div key={id} className="indicator-entry">
+          return true;
+        }),query,enabled).map(([id,label,kind])=><div key={id} className="indicator-entry">
           <button className="star" aria-label={'Favorite study '+label} aria-pressed={stars.includes(id)}
             onClick={()=>{const next=stars.includes(id)?stars.filter(v=>v!==id):[...stars,id];star(next);localStorage.setItem('study-stars',JSON.stringify(next))}}>
             <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.6" fill={stars.includes(id)?'currentColor':'none'}><path d="m12 3 3 6 6 1-4.5 4.5 1 6-5.5-3-5.5 3 1-6L3 10l6-1z"/></svg>
           </button>
-          <label><input type="checkbox" checked={enabled.includes(id)} onChange={()=>toggleIndicator(id,kind)}/>
-          {label}</label>
-          {enabled.includes(id)&&<div className="indicator-params">{(INDICATOR_SETTINGS[id.split('#')[0]]||[]).map(
+          {enabled.includes(id)&&<button className="study-edit" aria-label={'Configure '+label} aria-expanded={editing===id}
+            onClick={()=>editStudy(editing===id?null:id)}><SlidersHorizontal/></button>}
+          <label><input type="checkbox" checked={enabled.includes(id)} onChange={()=>toggleIndicator(id)}/>
+          {label}<small>{kind==='pane'?'Lower pane':kind==='marker'?'Markers':'On price'}</small></label>
+          {enabled.includes(id)&&editing===id&&<div className="indicator-params">{(INDICATOR_SETTINGS[id.split('#')[0]]||[]).map(
             ([key,title,base,min,max])=><label key={key} title={title}>{title}
               <input type="number" step={['deviation','minGap','threshold'].includes(key)?0.1:1}
                 min={min} max={max} value={parameters[id]?.[key]??base}
@@ -718,10 +735,25 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
         </>}
       </section>}
     </div>
-    <div className="drawing-color-control" title="Default drawing color or selected drawing color">
+    {activeIndicators.length>0&&<div className="legend" aria-label="Active studies">
+      {activeIndicators.map(({id,label,kind,series,markers,bars})=>{
+        const line=series?.[0],point=line?.points.at(-1);
+        const value=kind==='marker'? (markers?.length||0)+' events':point?
+          String(+point.value.toPrecision(6))+(point.time===candles.at(-1)?.time/1000?'':' · last valid'):
+          bars+' bars · no value yet';
+        return <div key={id}>
+          <button title={'Edit '+label} onClick={()=>{editStudy(id);search(id);filterBy('Enabled');setIndicatorMenu(true);setDrawingListOpen(false);setToolMenu(false)}}>
+            <i style={{background:parameters[id]?.color||line?.color||'#39ceb2'}}/>
+            <span>{line?.label||label}</span><b>{value}</b>
+          </button>
+          <button aria-label={'Remove study '+label} onClick={()=>toggleIndicator(id)}><X/></button>
+        </div>
+      })}
+    </div>}
+    <div className="drawing-color-control"  title="Default drawing color or selected drawing color">
       <button aria-label="OHLC magnet" title="Snap new anchors to nearest OHLC" aria-pressed={magnet}
         onClick={()=>{snap(!magnet);localStorage.setItem('crl-magnet',String(!magnet))}}><ToolIcon kind="magnet"/></button>
-      <label>{chosen?'Selected color':'Drawing color'} <input aria-label="Drawing color"
+      <label><SlidersHorizontal/> <input aria-label="Drawing color"
         type="color" value={chosen?.color||drawingColor} onChange={e=>chooseColor(e.target.value)}/></label>
       {chosen?.kind==='trendline'&&<label className="trend-extend-control">Extend
         <select aria-label="Trendline extend mode" value={chosen.extend_mode||'none'}
@@ -745,23 +777,23 @@ function Chart({ type,changeType,strict, candles, timeframe, sessionId, drawings
     <div className="chart-view-tools">
       <button onClick={()=>{
         const a=document.createElement('a');a.download='chart.png';a.href=chartRef.current.takeScreenshot().toDataURL();a.click();
-      }}>PNG</button>
+      }} title="Save chart image" aria-label="PNG"><Camera/></button>
       <button onClick={()=>{
         const a=document.createElement('a');a.download='candles.csv';
         const cols=['time','open','high','low','close','volume','complete'];
         a.href=URL.createObjectURL(new Blob([[cols.join(','),...candles.map(c=>cols.map(k=>c[k]).join(','))].join('\n')]));
         a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-      }}>CSV</button>
+      }} title="Export candles" aria-label="CSV"><Download/></button>
       <select aria-label="Chart type" value={type} onChange={e=>changeType(e.target.value)}>
         {Object.keys(types).map(t=><option key={t}>{t}</option>)}
       </select>
       <select aria-label="Price scale" onChange={e=>chartRef.current.priceScale('right').applyOptions({mode:+e.target.value,autoScale:true})}>
         <option value="0">Linear</option><option value="1">Log</option><option value="2">%</option>
       </select>
-      <button onClick={()=>chartRef.current?.timeScale().fitContent()}>Fit</button>
-      <button onClick={reset}>Reset</button>
-      <button aria-pressed={fullscreen} onClick={onToggleFullscreen}>
-        {fullscreen?'Exit fullscreen':'Fullscreen'}
+      <button onClick={()=>chartRef.current?.timeScale().fitContent()} title="Fit history" aria-label="Fit"><Scan/></button>
+      <button onClick={reset} aria-label="Reset" title="Reset view"><RotateCcw/></button>
+      <button aria-pressed={fullscreen} onClick={onToggleFullscreen} aria-label={fullscreen?'Exit fullscreen':'Fullscreen'} title='Fullscreen'>
+        {fullscreen?<Minimize/>:<Maximize/>}
       </button>
     </div>
   </div>
@@ -773,6 +805,6 @@ function showRecent(chart,count,padPosition) {
   if(!count)return;
   // Always reserve visible future plotting space. Panning exposes up to 80 empty slots.
   const from=Math.max(0,count-(count<150?count:140));
-  const padding=padPosition?22:16;
+  const padding=chart.timeScale().width()<480?(padPosition?9:5):(padPosition?22:12);
   chart.timeScale().setVisibleLogicalRange({from,to:count-1+padding});
 }

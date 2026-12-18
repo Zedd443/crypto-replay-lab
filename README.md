@@ -4,6 +4,8 @@ Local crypto charts, historical practice and research. React, Vite, Lightweight 
 
 ![Live BTCUSDT chart](docs/screens/live.png)
 
+[Market picker](docs/screens/pairs.png) · [Indicators](docs/screens/studies.png) · [Drawing tools](docs/screens/tools.png) · [Mobile](docs/screens/mobile.png)
+
 ## Windows PowerShell
 
 Install Git, Python 3.11+ and a current Node.js LTS. For a fresh checkout run these commands once.
@@ -35,10 +37,12 @@ Open [Live](http://127.0.0.1:5173/#/live) or [Replay](http://127.0.0.1:5173/#/re
 
 ## Walkthrough
 
-1. In Live choose BTCUSDT and 15m. Draw a level, open Indicators and add an overlay or oscillator. A forming bar can change. Save a close alert and leave this instrument and interval open. Desktop notifications require permission. Scan the watchlist manually for up to 20 symbols.
+1. In Live click the pair or press Ctrl+K. Select a Binance USDT perpetual or search by coin. Star up to 20 pairs. If the directory fails to load, the menu offers suggested pairs and saved symbols. Check the feed status before using a chart.
+   - Open **Indicators** or press I. Tick a study to plot it. Its row identifies a price overlay, lower pane or event marker. Click the sliders to configure it or click its chart legend to edit. The legend reports missing values and marks older valid samples. A forming bar can change.
+   - Open **Watchlist**, choose a scanner study and use **Scan** to compare closed bars or **Show on chart** to plot it. **Alerts** and **Trade** each have a separate panel. Keep this Live instrument and interval open for alert checks. Desktop notifications require permission.
 2. In Data import history. In Replay select the dataset and start a new strict session at a UTC time or a random point. The initial synthetic example is exploratory. Strict sessions block rewind and ghost previews. Start a separate run to try again. Rewinding exploratory sessions flags contamination.
 3. Step in the selected interval. At 1× playback waits one second per step plus processing time. Changing interval preserves the UTC cursor. A partial higher bar uses only available base candles. Companion charts show closed intervals for the same symbol. Weekly panels need weeks of history.
-4. Use Trade for a simulated bracket or Advanced paper orders in strict replay. Review the corresponding journal. In Research inspect forward returns separately at 1, 3, 5, 10, 20 or 50 bars. Small samples, repeated searches and overlapping features can mislead.
+4. Use Trade for a simulated bracket or Advanced paper orders in strict replay. Review the corresponding journal. Use **Review** for exploratory session analytics. In Research inspect forward returns separately at 1, 3, 5, 10, 20 or 50 bars. Small samples, repeated searches and overlapping features can mislead.
 5. Settings changes theme, candle colors and linked layouts. Heikin Ashi changes display only. Use PNG for a chart snapshot and CSV for tabular exports.
 
 Shortcuts outside form fields include I for indicators, H for a horizontal line, T for a trend line, F for Fibonacci, Esc to cancel and Delete for an unlocked selection. In Replay use Space to play or pause and arrows to step, with Shift for ten bars. Strict mode permits forward steps only. In Live use Ctrl+K for symbol search, Ctrl+Z and Ctrl+Shift+Z for drawing undo and redo.

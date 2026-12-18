@@ -223,3 +223,18 @@ export function calculateIndicator(id,candles,options={}){
     default:return {series:[]};
   }
 }
+
+// Prefer exact IDs and word prefixes over incidental matches inside words.
+export function searchStudies(rows,query,enabled=[]){
+  const term=query.toLowerCase().trim();
+  const rank=([id,label,kind,category])=>{
+    if(!term)return 0;
+    if(id.toLowerCase()===term)return 4;
+    const name=label.toLowerCase();
+    if(name.startsWith(term))return 3;
+    if(name.includes(' '+term))return 2;
+    return [id,label,kind,category].join(' ').toLowerCase().includes(term)?1:-1;
+  };
+  return rows.filter(row=>rank(row)>=0).sort((a,b)=>rank(b)-rank(a)||
+    Number(enabled.includes(b[0]))-Number(enabled.includes(a[0])));
+}

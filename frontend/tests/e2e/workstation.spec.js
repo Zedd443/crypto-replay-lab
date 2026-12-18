@@ -34,9 +34,11 @@ test('long plan can be created by a single chart click without opening trade ord
 });
 test('indicator options and pattern reader are accessible',async({page})=>{
   await page.getByRole('button',{name:/Indicators/}).click();
+  await page.getByRole('button',{name:'Configure EMA 50'}).click();
   await expect(page.locator('.indicator-params input').first()).toBeVisible();
   await page.locator('.indicator-params input').first().fill('21');
   await expect(page.locator('.indicator-params input').first()).toHaveValue('21');
+  await page.getByRole('button',{name:'Review',exact:true}).click();
   await page.getByRole('button',{name:'Drawing & pattern reader'}).click();
   await expect(page.getByText('MARKET STRUCTURE')).toBeVisible();
 });
@@ -144,6 +146,7 @@ test('selected chart plan controls paper order and execution links drawing',asyn
   await expect(page.locator('tr.linked-order')).toHaveCount(1);
 });
 test('signal lab calculates holding-period rows without mock numbers',async({page})=>{
+  await page.getByRole('button',{name:'Review',exact:true}).click();
   await page.getByRole('button',{name:'Signal backtest'}).click();
   await expect(page.getByLabel('Backtest signal')).toBeVisible();
   await expect(page.getByText('Holding period comparison')).toBeVisible();
@@ -230,6 +233,7 @@ test('drawing hypothesis can be locked and evaluated without paper order',async(
   await expect(page.locator('.chart-shape-rectangle')).toHaveCount(1);
   const sid=await page.evaluate(()=>localStorage.getItem('crl-session'));
   const base='/api/sessions/'+sid;
+  await page.getByRole('button',{name:'Review',exact:true}).click();
   await page.getByRole('button',{name:'Drawing assessments'}).click();
   await expect(page.getByLabel('Assessment drawing')).toBeVisible();
   await expect(page.getByRole('button',{name:'Lock hypothesis'})).toBeEnabled();
@@ -255,6 +259,7 @@ test('rewind audit prevents creating scored hypotheses from known future',async(
   const p=await at(page);
   await page.mouse.move(p.x,p.y);await page.mouse.down();
   await page.mouse.move(p.x+110,p.y+75,{steps:5});await page.mouse.up();
+  await page.getByRole('button',{name:'Review',exact:true}).click();
   await page.getByRole('button',{name:'Drawing assessments'}).click();
   await page.getByRole('button',{name:'Lock hypothesis'}).click();
   await expect(page.getByText(/Hypothesis locked at cursor/)).toBeVisible();

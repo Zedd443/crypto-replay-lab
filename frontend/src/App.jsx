@@ -1,3 +1,5 @@
+import {Activity,History,FlaskConical,Database,Settings2,ChartCandlestick} from 'lucide-react';
+const navIcons={live:Activity,replay:History,research:FlaskConical,data:Database,settings:Settings2};
 import React, { useEffect, useRef, useState } from 'react';
 import ChartPanel from './ChartPanel.jsx';
 import {ReplayTicket} from './Ticket.jsx';
@@ -29,8 +31,8 @@ export default function App(){
   },[]);
   const mode=['live','replay','data','research','settings'].includes(page.slice(2))?page.slice(2):'replay';
   return <div className={'app'+(settings.light?' light':'')} style={{zoom:settings.scale/100,'--rail':settings.rail+'px'}}>
-    <header className="topbar"><strong className="brand">REPLAY LAB</strong>
-      <nav>{['live','replay','research','data','settings'].map(x=><a key={x} href={'#/'+x} aria-current={mode===x?'page':undefined}>{x}</a>)}</nav>
+    <header className="topbar"><strong className="brand"><ChartCandlestick/>Replay Lab</strong>
+      <nav>{['live','replay','research','data','settings'].map(x=><a key={x} aria-label={x} title={x} href={'#/'+x} aria-current={mode===x?'page':undefined}>{React.createElement(navIcons[x])}<span>{x}</span></a>)}</nav>
     </header>
     {mode==='settings'?<Settings settings={settings} onChange={next=>{apply(next);localStorage.setItem('crl-settings',JSON.stringify(next))}}/>:mode==='live'?<Live/>:<Replay mode={mode}/>}
   </div>;
@@ -49,7 +51,8 @@ function Replay({mode}) {
   const [selectedDrawing,setSelectedDrawing]=useState(null);
   const activePlan=drawings.find(d=>d.id===selectedDrawing&&['long_position','short_position'].includes(d.kind));
   const [orders,setOrders]=useState([]);
-  const [showOrders,setShowOrders]=useState(true);
+  const [showOrders,setShowOrders]=useState(false);
+  useEffect(()=>{if(activePlan)setShowOrders(true)},[activePlan?.id]);
   const [selectedPosition,setSelectedPosition]=useState(null);
   const [tradeShortcut,setTradeShortcut]=useState(null);
   const openTradeShortcut=side=>{setShowOrders(true);setTradeShortcut({side});};
@@ -91,6 +94,7 @@ function Replay({mode}) {
   const [error,setError]=useState('');
   const [symbol,setSymbol]=useState('BTCUSDT');
   const [upload,setUpload]=useState(null);
+  const [review,showReview]=useState(false);
   const showData=mode==="data";
   const [blind,setBlind]=useState(false);
 
@@ -157,21 +161,24 @@ function Replay({mode}) {
   };
 
   const openReplay=async(datasetId,start)=>{
+    const origin=location.hash;
     play(false);
     const created=await post('/api/sessions',{dataset_id:datasetId,start,strict,
       ...(typeof start==='number'?{clock_ms:start}:start==='timestamp'?{clock_ms:Date.parse(clock+'Z')}:{})});
     await refreshSession(created.id,'1h');
     localStorage.setItem('crl-session',created.id);localStorage.setItem('start:'+created.id,created.clock_ms);
-    location.hash='/replay';setSelected(datasetId);setTf('1h');setDrawingMode(null);setSelectedDrawing(null);
+    if(location.hash===origin)location.hash='/replay';
+    setSelected(datasetId);setTf('1h');setDrawingMode(null);setSelectedDrawing(null);
   };
 
   const resume=id=>run(async()=>{
+    const origin=location.hash;
     play(false);
     const interval=localStorage.getItem('crl-tf:'+id)||'1h';
     const state=await refreshSession(id,interval);
     localStorage.setItem('crl-session',id);
     setSelected(state.dataset_id);setTf(interval);setDrawingMode(null);setSelectedDrawing(null);
-    location.hash='/replay';
+    if(location.hash===origin)location.hash='/replay';
   });
 
   const newSession=(datasetId=selected,start='random')=>run(async()=>{
@@ -386,9 +393,10 @@ function Replay({mode}) {
           </select>
           {[-50,-20,-10,-5,-1,1,5,10,20,50].filter(n=>n>0||!session?.strict).map(n=>
             <button key={n} disabled={busy||!session} onClick={()=>{play(false);step(n)}}>{n>0?'+':''}{n}</button>)}
+          {!session?.strict&&<button aria-expanded={review} onClick={()=>showReview(!review)}><FlaskConical/>Review</button>}
           <span className="muted">{tf} per step · 1× waits 1 second</span>
         </div>
-        {!session?.strict&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
+        {review&&!session?.strict&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
           timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session?.dataset_id)?.is_demo)}
           activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
       </section>}

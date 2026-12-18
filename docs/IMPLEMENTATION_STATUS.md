@@ -1,6 +1,12 @@
 # Workstation checkpoint · 18 December 2026
 
-Baseline 344bd50. Code through f244d54. The main workflow runs locally. No external keys or order submission. See [startup and fill rules](../README.md).
+Baseline 344bd50. The main workflow runs locally. No external keys or order submission. See [startup and fill rules](../README.md).
+
+## Chart workspace update
+
+Live and Replay open with the chart expanded. The drawing strip, view controls and study legend are separate. Replay analytics open on demand. The market picker queries public USD-M exchangeInfo for trading USDT perpetual symbols compatible with the feed. Watchlist scanning is separate from plotting. Search prioritizes exact study IDs. Pending replay creation and resume cannot redirect the user after switching to Live.
+
+Real feed smoke test in Chromium with a test proxy showed BTCUSDT updates, EMA and RSI. The market picker listed 499 eligible pairs during this run. Availability changes. New browser fixtures verify plotted RSI pixels before and after reload, removal and re-adding, pair selection, mobile drawing menu width and a delayed session response during navigation. Visual checks used browser viewports, without a physical Android device.
 
 ## Implemented
 
@@ -23,14 +29,14 @@ npx playwright install chromium
 npm run test:e2e -- --workers=2
 ```
 
-Final run passed 54 backend, 129 Node and 23 Playwright tests. One pytest plugin deprecation warning. Vite built a 565.94 kB JS chunk (182.57 kB gzip) with a size warning. Playwright used CHROMIUM_PATH=/tmp/chromium for the available headless binary. Browser tests include drawings, alerts, reload, stale feed and reconnect, strict sessions, orders, charts, navigation and mobile sizing. Feed and archive fixtures simulate network behavior. Study checks include frozen vectors, warm-up, prefix stability and input edge cases. These do not independently validate every formula.
+Final run passed 54 backend, 129 Node and 25 Playwright tests. One pytest plugin deprecation warning. Vite built a 582.50 kB JS chunk (188.91 kB gzip) with a size warning. Playwright used CHROMIUM_PATH=/tmp/chromium for the available headless binary. Browser tests include drawings, alerts, reload, stale feed and reconnect, strict sessions, orders, charts, navigation and mobile sizing. Feed and archive fixtures simulate network behavior. Study checks include frozen vectors, warm-up, prefix stability and input edge cases. These do not independently validate every formula.
 
 Separate public smoke test received 499 BTCUSDT REST candles (HTTP 200, observed used-weight header 2) and a 15m kline over wss://fstream.binance.com/market/ws/btcusdt@kline_15m. Chromium needed a test-only certificate exception for the environment proxy. Application TLS checks are unchanged. No production outage or exchange fill was tested.
 
 Screenshots with viewport width matching document width in Chromium
 
 - 1366×768 [before](screens/before.png) · [replay](screens/replay.png) · [live](screens/live.png)
-- 1920×1080 [before](screens/before-wide.png) · [four charts](screens/quad.png)
+- 1920×1080 [before](screens/before-wide.png) · [live](screens/wide.png) · [earlier four-chart layout](screens/quad.png)
 - 390×844 [before](screens/before-mobile.png) · [live](screens/mobile.png)
 - 820×1024 [before](screens/before-tablet.png) · [live](screens/tablet.png)
 
@@ -45,7 +51,7 @@ Run from the repository root. Synthetic inputs only. These are local observation
 ## Required follow-up
 
 1. Next test independent numerical fixtures for the first ten registry IDs against separately derived values, including zero denominators and a new forming bar. Run `node --test frontend/src/studies.test.js` and repeat across all ten batches. Independent replication remains open for all 100. Audit mathematical redundancy on real multi-regime samples. Source mapping and scoring remain partial and provisional.
-2. Complete market structure controls, drawing tools (channel, arrow, text and freehand), replay-wide undo/redo, broad icon consistency and independent multi-symbol layouts. Verify touch gestures on Android and repeat measurements on an 8 GB Windows i3.
+2. Complete market structure controls, drawing tools (channel, arrow, text and freehand), replay-wide undo/redo, independent multi-symbol layouts. Verify touch gestures on Android and repeat measurements on an 8 GB Windows i3.
 3. Extend the shared order engine to exploratory runs without changing old records. Finish draggable advanced entries, fee tiers, excursion accounting and setup/session/template breakdowns. Reconcile advanced equity against fills under gaps and partial exits.
 4. Expand alert presets, sound and background monitoring. Today changing chart or leaving Live stops monitoring. Extend sensitivity and walk-forward reporting, multiple-testing controls and uncertainty estimates.
 

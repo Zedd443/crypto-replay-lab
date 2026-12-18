@@ -13,6 +13,7 @@ test('UTC run, indicator panes, advanced fills, reload and session review',async
  }
  await expect(page.locator('.chart-area canvas').first()).toBeVisible();
  await page.getByRole('button',{name:'Indicators (3)'}).click();
+ await page.getByRole('button',{name:'Trade',exact:true}).click();
  await page.getByText('Advanced paper orders').click();
  const ticket=page.locator('details.market');
  await ticket.getByRole('button',{name:'Long',exact:true}).click();
@@ -23,6 +24,7 @@ test('UTC run, indicator panes, advanced fills, reload and session review',async
  await expect(ticket.getByText('Export trades')).toBeVisible();
  await page.reload();
  await expect(page.locator('.headline')).toContainText('01:00');
+ await page.getByRole('button',{name:'Trade',exact:true}).click();
  await page.getByText('Advanced paper orders').click();
  await expect(ticket.getByText('Export trades')).toBeVisible();
  await page.getByRole('link',{name:'research'}).click();
@@ -39,6 +41,7 @@ test('settings, linked intervals, secondary study instances and phone viewport',
  await expect(page.locator('.comparison')).toHaveCount(3);
  await expect(page.locator('.comparison canvas').first()).toBeVisible();
  await page.getByRole('button',{name:'Indicators (1)'}).click();
+  await page.getByRole('button',{name:'Configure EMA 50'}).click();
  await page.getByText('Add copy').click();
  await expect(page.getByRole('button',{name:'Indicators (2)'})).toBeVisible();
  await page.keyboard.press('Escape');

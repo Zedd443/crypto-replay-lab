@@ -1,5 +1,5 @@
 import React from 'react';
-export const defaults={up:'#42b891',down:'#e17978',light:false,scale:100,zone:'UTC',columns:1,sync:true,rail:272};
+export const defaults={up:'#20b49a',down:'#f15c73',light:false,scale:100,zone:'UTC',columns:1,sync:true,rail:272};
 export function preferences(){
  try{return {...defaults,...JSON.parse(localStorage.getItem('crl-settings'))}}catch{return defaults}
 }
@@ -7,9 +7,9 @@ export function palette(){
  const {light,up,down,zone}=preferences();
  const axis=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hour12:false});
  const full=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
- const grid=light?'#e2e7ee':'#222e3e';
+ const grid=light?'#e2e7ee':'#1a2230';
  return {series:{upColor:up,wickUpColor:up,downColor:down,wickDownColor:down,borderVisible:false},
-   chart:{layout:{background:{color:light?'#ffffff':'#101824'},textColor:light?'#354357':'#b4c4d7'},
+   chart:{layout:{background:{color:light?'#ffffff':'#0d111a'},textColor:light?'#354357':'#a0adbf'},
     grid:{vertLines:{color:grid},horzLines:{color:grid}},
     localization:{timeFormatter:t=>full.format(t*1000)+' '+zone},
     timeScale:{timeVisible:true,secondsVisible:false,tickMarkFormatter:(t,type)=>type>=3?axis.format(t*1000):null}}};

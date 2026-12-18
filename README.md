@@ -47,6 +47,12 @@ Open [Live](http://127.0.0.1:5173/#/live) or [Replay](http://127.0.0.1:5173/#/re
 
 Shortcuts outside form fields include I for indicators, H for a horizontal line, T for a trend line, F for Fibonacci, Esc to cancel and Delete for an unlocked selection. In Replay use Space to play or pause and arrows to step, with Shift for ten bars. Strict mode permits forward steps only. In Live use Ctrl+K for symbol search, Ctrl+Z and Ctrl+Shift+Z for drawing undo and redo.
 
+## Reading Research results
+
+[Forward returns](docs/screens/forward.png) tests a single study on closed candles from the replay session. The optional second study measures similarity only. Lookback controls how much history goes into the reading. Holding controls how many future bars are measured. Five bars at 15m cover 1h 15m from the next open. The top and bottom groups both measure long returns. Select an entry group to inspect its win rate, average, additive sum, profit factor and maximum drawdown.
+
+[Signal backtest](docs/screens/signal.png) allows earlier exits with stops and targets. Its drawdown uses net returns ordered by exit bar. Overlapping signals are possible. Return sums and drops are percentage points without compounding. Standard Trade analytics shows gross USDT, while advanced paper journals show net USDT per exit. Expand the metric guide for worked examples.
+
 ## Sources and storage
 
 - Live uses Binance USD-M [klines](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Kline-Candlestick-Data) and [market streams](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/ws-streams/market). Initial REST requests fetch up to 499 candles. Earlier bars adds bounded pages. The stream reconnects after interruptions and backs off on rate limits. Regional availability, connectivity and provider limits apply. Stale data disables live fills. Cached bars are for viewing only. Switching away stops live monitoring.
@@ -56,7 +62,7 @@ Shortcuts outside form fields include I for indicators, H for a horizontal line,
 
 ## Simulation assumptions
 
-Standard replay brackets use observed cursor prices for manual fills, draggable TP/SL and gross P&L. Legacy next-open orders retain their stored mode. Automatic checks start after entry. Advanced paper orders in Live and Strict share a separate engine and keep separate journals. Use quantity or risk sizing, market, limit or stop orders, split targets, partial exits, trailing or break-even. Enter fees per side and slippage in basis points (10 bps = 0.1%). Review net results separately from standard trades.
+Standard replay brackets use observed cursor prices for manual fills, draggable TP/SL and gross P&L. Legacy next-open orders retain their stored mode. Automatic checks start after entry. Advanced paper orders in Live and Strict share a separate engine and keep separate journals. Use quantity or risk sizing, market, limit or stop orders, split targets, partial exits, trailing or break-even. Enter fees per side and slippage per fill in percent. A 0.05% fee costs 0.10% for entry and exit at unchanged price. Forward returns use a flat two-sided deduction. Paper orders and signal tests charge on each fill value. Review net results separately from standard trades.
 
 Live can only act on observed updates. It cannot fill missed moves while offline. Strict replay uses subsequent underlying base bars. Gaps can fill at the open. A stop takes priority when both exits are reachable in one bar. Intrabar pending entries defer exit checks to avoid using earlier price movement. These approximations omit order queue, true spread, funding and exchange liquidation.
 

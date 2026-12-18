@@ -29,7 +29,7 @@ test('UTC run, indicator panes, advanced fills, reload and session review',async
  await expect(ticket.getByText('Export trades')).toBeVisible();
  await page.getByRole('link',{name:'research'}).click();
  await page.getByText('Forward returns').click();
- await expect(page.getByText('Rank IC')).toBeVisible();
+ await expect(page.getByRole('columnheader',{name:'Rank IC',exact:true})).toBeVisible();
  expect(errors).toEqual([]);
 });
 test('settings, linked intervals, secondary study instances and phone viewport',async({page})=>{
@@ -51,4 +51,26 @@ test('settings, linked intervals, secondary study instances and phone viewport',
  await page.locator('[href="#/settings"]').click();
  await expect(page.getByLabel('Light theme')).toBeChecked();
  expect(errors).toEqual([]);
+});
+test('one study, optional comparison, duration and percentage costs',async({page})=>{
+ await page.goto('/#/research');
+ await page.getByText('Forward returns',{exact:true}).click();
+ const panel=page.locator('.evaluation');
+ const table=panel.locator('table').first();
+ await expect(panel.getByLabel('Second study')).not.toBeVisible();
+ await page.getByLabel('Replay timeframe').selectOption('15m');
+ await expect(table.locator('tbody tr').nth(2)).toContainText('1h 15m');
+ const fee=panel.getByLabel('Fee % per side');
+ await expect(fee).toHaveValue('0.05');
+ await fee.fill('0.075');
+ await expect(panel).toContainText('0.150%');
+ const rows=await table.innerText();
+ await page.getByText('Compare indicators (optional)').click();
+ await panel.getByLabel('Second study').selectOption('parkinson');
+ await expect(panel).toContainText('Pearson');
+ expect(await table.innerText()).toEqual(rows);
+ await page.getByLabel('Entry group').selectOption('all');
+ await expect(panel.locator('table').last().locator('tbody tr')).toHaveCount(6);
+ await page.setViewportSize({width:390,height:844});
+ await expect.poll(()=>page.evaluate(()=>document.body.scrollWidth)).toBe(390);
 });

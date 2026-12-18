@@ -307,6 +307,9 @@ function Replay({mode}) {
       <section className="headline">
         <strong>{mode==='research'?'Research Lab':session?.strict?'Strict replay':'Exploratory replay'} · {blind?'Hidden':date}</strong>
         <div className="headline-actions">
+          {mode==='research'&&session&&<label>Replay timeframe <select value={tf} disabled={busy} onChange={e=>changeTf(e.target.value)}>
+            {TFS.filter(t=>TF_MILLISECONDS[t]%session.base_ms===0).map(t=><option key={t}>{t}</option>)}
+          </select></label>}
           <label><input type="checkbox" checked={strict} onChange={e=>setStrict(e.target.checked)}/> Strict next run</label>
           <button onClick={()=>location.hash=showData?'/replay':'/data'}>{showData?'Back':'Data / import'}</button>
           <button className="accent" disabled={busy} onClick={()=>newSession()}>New replay</button>

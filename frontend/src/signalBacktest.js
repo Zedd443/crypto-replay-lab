@@ -71,7 +71,7 @@ export function backtestSignal(candles,markerEvents,{holding=5,feePct=.04,slippa
     const wins=list.filter(t=>t.netPct>0),losses=list.filter(t=>t.netPct<0);
     const returns=list.map(t=>t.netPct),sum=returns.reduce((a,b)=>a+b,0);
     let cumulative=0,peak=0,maxDrawdown=0;
-    for(const t of list){
+    for(const t of [...list].sort((a,b)=>a.exitIndex-b.exitIndex)){
       cumulative+=t.netPct;peak=Math.max(peak,cumulative);
       maxDrawdown=Math.max(maxDrawdown,peak-cumulative);
     }

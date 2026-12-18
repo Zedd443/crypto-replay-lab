@@ -1,3 +1,5 @@
+import MetricGuide from './MetricGuide.jsx';
+import {duration} from './holding.js';
 import React,{useMemo,useState,useEffect} from 'react';
 import {SIGNALS,HOLDING_PERIODS,backtestIndicator,compareHoldingPeriods} from './signalBacktest.js';
 import {DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS} from './indicators.js';
@@ -36,9 +38,7 @@ export default function SignalLab({candles,timeframe,isDemo,activeSignal}){
   return <section className="signal-lab" aria-label="Signal backtesting research">
     <div className="signal-warning">
       {isDemo&&<strong>DEMO DATA — results are not market evidence. </strong>}
-      Backtest hanya memakai closed candles yang terlihat saat replay.
-      Sinyal dieksekusi paling cepat di open candle berikutnya. Angka ini estimasi
-      dengan fee/slippage, tanpa funding, liquidasi, order-book, dan koreksi multiple testing.
+      Only visible closed candles are used. Entry is at the next open. Fees and slippage are included. Funding and liquidation are excluded.
     </div>
     <div className="signal-controls">
       <label>Signal
@@ -46,9 +46,9 @@ export default function SignalLab({candles,timeframe,isDemo,activeSignal}){
           {SIGNALS.map(x=><option value={x.id} key={x.id}>{x.label}</option>)}
         </select>
       </label>
-      <label>Holding (candles)
+      <label>Holding (bars)
         <input aria-label="Holding period" type="number" min="1" max="200"
-          value={holding} onChange={e=>setHolding(Math.max(1,Math.min(200,Number(e.target.value)||1)))}/>
+          value={holding} onChange={e=>setHolding(Math.max(1,Math.min(200,Math.floor(+e.target.value)||1)))}/>
       </label>
       <label>Direction
         <select aria-label="Signal direction" value={side} onChange={e=>setSide(e.target.value)}>
@@ -61,12 +61,12 @@ export default function SignalLab({candles,timeframe,isDemo,activeSignal}){
           <option value="tp-sl">TP/SL or holding limit</option>
         </select>
       </label>
-      <label>Fee per side %
-        <input type="number" min="0" max="5" step=".01" value={feePct}
+      <label>Fee % per side
+        <input type="number" min="0" max="5" step="any" value={feePct}
           onChange={e=>setFeePct(Math.min(5,Math.max(0,Number(e.target.value))))}/>
       </label>
-      <label>Slippage per side %
-        <input type="number" min="0" max="5" step=".01" value={slippagePct}
+      <label>Slippage % per side
+        <input type="number" min="0" max="5" step="any" value={slippagePct}
           onChange={e=>setSlippagePct(Math.min(5,Math.max(0,Number(e.target.value))))}/>
       </label>
       {exit==='tp-sl'&&<>
@@ -84,6 +84,7 @@ export default function SignalLab({candles,timeframe,isDemo,activeSignal}){
           onChange={e=>setSplit(Math.max(50,Math.min(90,Number(e.target.value))))}/>
       </label>
     </div>
+    <p className="signal-context">Holding · {holding} × {timeframe} = {duration(holding,timeframe)} {exit==='tp-sl'?'maximum. The first target or stop can end the trade earlier.':'until the final candle closes.'} Durations assume consecutive candles.</p>
     <div className="signal-params">
       {(INDICATOR_SETTINGS[id]||[]).map(([key,label,base,min,max])=><label key={key}>
         {label}<input type="number" step={['minGap','deviation','threshold'].includes(key)?.1:1}
@@ -95,32 +96,27 @@ export default function SignalLab({candles,timeframe,isDemo,activeSignal}){
     <div className="signal-stat-row">
       {renderMetrics('Trades',s.count)}
       {renderMetrics('Win rate',s.winRate)}
-      {renderMetrics('Net expectancy/trade',s.expectancy)}
+      <div className="signal-stat"><small>Max net drawdown</small><strong>{s.count?format(s.maxDrawdown)+' pp':'—'}</strong></div>
       {renderMetrics('Avg net return',s.avgReturn)}
       <div className="signal-stat"><small>Profit factor</small><strong>{format(s.profitFactor)}</strong></div>
       <div className="signal-stat"><small>Completed / pending</small><strong>{s.count} / {result.pending}</strong></div>
     </div>
-    <p className="signal-context">{s.count} trades, {s.wins} wins, {s.losses} losses,
-      Wilson 95% WR interval: {ci?percent(ci[0])+' – '+percent(ci[1]):'—'}.
-      {s.count<30?' LOW SAMPLE: fewer than 30 completed trades.':''}
-      {' '}Max gross percentage-point drawdown (additive, unleveraged): {percent(s.maxDrawdown)}.
-      {' '}Average holding: {format(s.avgBars,1)} candles.
-      {' '}Ambiguous TP/SL candles: {s.ambiguities}.
-      {' '}Signals may overlap; results are not independent portfolio returns.
-    </p>
+    <p className="signal-context">{s.wins} wins · {s.losses} losses · Average holding {format(s.avgBars,1)} bars · 95% win rate interval {ci?percent(ci[0])+' – '+percent(ci[1]):'—'}.
+      {s.count<30?' Fewer than 30 completed signals.':''} {s.ambiguities} bars touched both exits (stop first). Signals can overlap. Drawdown adds net returns in exit order without compounding.</p>
+    <MetricGuide/>
     <h3>Holding period comparison · {timeframe.toUpperCase()}</h3>
     <div className="signal-table-wrap"><table className="signal-table">
-      <thead><tr><th>Holding</th><th>Trades</th><th>WR</th><th>Avg net %</th>
-        <th>Profit factor</th><th>OOS trades</th><th>OOS WR</th><th>OOS avg net %</th></tr></thead>
+      <thead><tr><th>Holding</th><th>Duration</th><th>Trades</th><th>Win rate</th><th>Avg net %</th>
+        <th>Profit factor</th><th>Max DD (pp)</th><th>OOS trades</th><th>OOS win rate</th><th>OOS avg net %</th></tr></thead>
       <tbody>{comparisons.map(row=><tr key={row.holding} className={row.holding===holding?'active':''}>
-        <td>{row.holding} candles</td><td>{row.summary.count}</td>
+        <td>{row.holding} {row.holding===1?'candle':'candles'}</td><td>{duration(row.holding,timeframe)}</td><td>{row.summary.count}</td>
         <td>{percent(row.summary.winRate)}</td><td>{percent(row.summary.expectancy)}</td>
-        <td>{format(row.summary.profitFactor)}</td>
+        <td>{format(row.summary.profitFactor)}</td><td>{row.summary.count?format(row.summary.maxDrawdown):'—'}</td>
         <td>{row.oos.count}</td><td>{percent(row.oos.winRate)}</td>
         <td>{percent(row.oos.expectancy)}</td>
       </tr>)}</tbody></table></div>
     <div className="signal-warning">
-      Chronological split: first {split}% of closed candles in-sample, remainder out-of-sample.
+      Chronological split: first {split}% of closed candles in-sample, remainder out-of-sample (OOS).
       Trades crossing the boundary are omitted from each segment. Changing settings based on
       these results contaminates the holdout; use fresh data for confirmation.
       Dataset window contains {result.usedBars} closed candles.

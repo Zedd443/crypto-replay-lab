@@ -36,3 +36,10 @@ test('comparison returns all horizons without selecting a winner',()=>{
  const results=compareHoldingPeriods(candles,'fvg',{}, {},[1,3,10]);
  assert.deepEqual(results.map(x=>x.holding),[1,3,10]);
 });
+test('drawdown counts net costs in exit order, regardless of marker order',()=>{
+ const bars=[100,99,101,99].map((v,i)=>c((i+1)*60000,100,102,98,v));
+ const markers=[60,180,120].map(time=>({time,position:'belowBar'}));
+ const {summary}=backtestSignal(bars,markers,{holding:1,feePct:.05,slippagePct:0});
+ // By exit time the net results are -1.0995, +0.8995, -1.0995 pp.
+ assert.ok(Math.abs(summary.maxDrawdown-1.2995)<1e-8);
+});

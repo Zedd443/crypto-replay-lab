@@ -23,7 +23,10 @@ test('REST, stream, stale lock, active alert, persisted drawings and strict isol
  await tick(101);
  await page.getByRole('button',{name:'Trade',exact:true}).click();
  const buy=page.getByRole('button',{name:'Long',exact:true});
+ await expect(page.getByLabel('Fee % per side')).toHaveValue('0.05');
+ await page.getByLabel('Fee % per side').fill('0.075');
  await buy.click();
+ await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('binance:um:BTCUSDT:15m:paper'))?.at(-1)?.bps)).toBe(7.5);
  await page.getByRole('button',{name:'Alerts',exact:true}).click();
  await page.getByLabel('Alert level').fill('102');
  await page.getByRole('button',{name:'Set alert'}).click();

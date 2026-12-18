@@ -1,3 +1,4 @@
+import MetricGuide from './MetricGuide.jsx';
 import Evaluation from './Evaluation.jsx';
 import React,{useMemo,useState} from 'react';
 import {analyzeDrawings,evaluateTrades,structureSnapshot} from './research.js';
@@ -30,17 +31,18 @@ export default function ResearchPanel({orders,drawings,candles,session,timeframe
       <button className={tab==='assessments'?'active':''} onClick={()=>setTab('assessments')}>Drawing assessments</button>
       <span className="muted">Session only · {session?.contaminated?'rewind contaminated':'replay-visible'}</span>
     </div>
-    {tab==='evaluate'?<Evaluation candles={candles} timeframe={timeframe}/>:tab==='assessments'?<AssessmentPanel session={session} timeframe={timeframe} drawings={drawings}
+    {tab==='evaluate'?<Evaluation candles={candles} timeframe={timeframe} isDemo={isDemo}/>:tab==='assessments'?<AssessmentPanel session={session} timeframe={timeframe} drawings={drawings}
       selectedDrawing={selectedDrawing} onSelectDrawing={onSelectDrawing} isDemo={isDemo}/>:tab==='signals'?<SignalLab candles={candles} timeframe={timeframe} isDemo={isDemo}
       activeSignal={activeSignal}/>:tab==='trades'?<>
       <div className="metrics-grid">
         <div><small>Closed trades</small><strong>{result.count}</strong></div>
         <div><small>Win rate</small><strong>{pct(result.winRate)}</strong></div>
         <div><small>Profit factor</small><strong>{fmt(result.profitFactor)}</strong></div>
-        <div><small>Gross PnL</small><strong className={result.grossPnl<0?'negative':'positive'}>{fmt(result.grossPnl)}</strong></div>
-        <div><small>Gross expectancy/trade</small><strong>{fmt(result.expectancy)}</strong></div>
-        <div><small>Max gross drawdown</small><strong>{fmt(result.maxDrawdown)}</strong></div>
+        <div><small>Gross P&L (USDT)</small><strong className={result.grossPnl<0?'negative':'positive'}>{fmt(result.grossPnl)}</strong></div>
+        <div><small>Avg gross / trade (USDT)</small><strong>{fmt(result.expectancy)}</strong></div>
+        <div><small>Max gross drawdown (USDT)</small><strong>{fmt(result.maxDrawdown)}</strong></div>
       </div>
+      <MetricGuide unit="USDT" net={false}/>
       <div className="research-bottom">
         <div className="equity-display">
           <span className="rail-title">GROSS EQUITY CURVE</span>

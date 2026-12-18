@@ -1,10 +1,11 @@
+import MetricGuide from './MetricGuide.jsx';
 import React,{useState,useEffect} from 'react';
 import {makeOrder,exit,consume} from './paper.js';
 import {evaluateTrades} from './research.js';
 
 const fmt=x=>Number.isFinite(x)?x.toLocaleString('en-US',{maximumFractionDigits:6}):'—';
-const fields={quantity:'Quantity',sl:'Stop %',tp:'Target %',bps:'Fee bps / side',slip:'Slip bps / fill',trail:'Trail % · 0 off',risk:'Risk USDT · 0 off'};
-const defaults={type:'market',quantity:0.01,sl:1,tp:2,bps:5,slip:0,trail:0,risk:0,trigger:0,split:false};
+const fields={quantity:'Quantity',sl:'Stop %',tp:'Target %',feePct:'Fee % per side',slipPct:'Slippage % per fill',trail:'Trail % · 0 off',risk:'Risk USDT · 0 off'};
+const defaults={type:'market',quantity:0.01,sl:1,tp:2,feePct:.05,slipPct:0,trail:0,risk:0,trigger:0,split:false};
 export function useBook(key){
  const [book,save]=useState(()=>({key,orders:JSON.parse(localStorage.getItem(key)||'[]')}));
  const orders=key===book.key?book.orders:[];
@@ -59,13 +60,15 @@ export default function Ticket({orders,trade,price,tf,time,ready,fresh}){
  const entry=config.type==='market'?price:+config.trigger;
  const spec=Object.fromEntries(Object.entries(config).map(([k,v])=>[k,typeof defaults[k]==='number'?Number(v):v]));
  if(spec.risk>0)spec.quantity=spec.risk/(entry*spec.sl/100);
- const valid=ready&&entry>0&&spec.quantity>0&&Number.isFinite(spec.quantity)&&spec.sl>0&&spec.tp>0&&spec.risk>=0;
+ const {feePct,slipPct,...order}=spec;
+ const costsValid=config.feePct!==''&&config.slipPct!==''&&feePct>=0&&feePct<=10&&slipPct>=0&&slipPct<=10;
+ const valid=costsValid&&ready&&entry>0&&spec.quantity>0&&Number.isFinite(spec.quantity)&&spec.sl>0&&spec.tp>0&&spec.risk>=0;
  const now=()=>time??Date.now();
  function change(callback){
    if(!fresh())return;
    try{report('');trade(callback())}catch(e){report(e.message)}
  }
- const place=side=>change(()=>[...orders,makeOrder({...spec,side,tf},price,now())]);
+ const place=side=>change(()=>[...orders,makeOrder({...order,bps:feePct*100,slip:slipPct*100,side,tf},price,now())]);
  const close=f=>change(()=>[...orders.slice(0,-1),...exit(p,price,now(),'manual',f)]);
  const closed=orders.filter(o=>o.status==='closed');
  const stats=evaluateTrades(closed);
@@ -92,11 +95,13 @@ export default function Ticket({orders,trade,price,tf,time,ready,fresh}){
           value={k==='quantity'&&spec.risk>0?(Number.isFinite(spec.quantity)?spec.quantity:''):config[k]} onChange={e=>set(k,e.target.value)}/></label>)}
     </div>
     <label><input type="checkbox" checked={config.split} onChange={e=>set('split',e.target.checked)}/> Half at midpoint target</label>
+    {costsValid?<p>Fee on entry and exit · {fmt(feePct*2)}% total at unchanged price.</p>:<p role="alert">Enter costs from 0% to 10%.</p>}
     <p>Observed price · {valid?'Risk '+fmt(entry*spec.quantity*spec.sl/100)+' USDT · '+fmt(spec.tp/spec.sl)+' R before costs':'Waiting for data and valid inputs'}</p>
     <button disabled={!valid} className="accent" onClick={()=>place('long')}>Long</button> <button disabled={!valid} onClick={()=>place('short')}>Short</button>
    </>}
    {closed.length>0&&<>
-     <p>{stats.count} exits · Net {fmt(stats.grossPnl)} · Win {fmt(stats.winRate)}% · PF {fmt(stats.profitFactor)} · DD {fmt(stats.maxDrawdown)} · Expectancy {fmt(stats.expectancy)}</p>
+     <p>{stats.count} exits · Net {fmt(stats.grossPnl)} USDT · Win rate {fmt(stats.winRate)}% · Profit factor {fmt(stats.profitFactor)} · Max drawdown {fmt(stats.maxDrawdown)} USDT · Average {fmt(stats.expectancy)} USDT per exit</p>
+     <MetricGuide unit="USDT"/>
      <button onClick={download}>Export trades</button>
      {closed.reverse().map(o=><p key={o.id}>{o.side} · {o.exit_reason} {o.ambiguous?'(ambiguous)':''} · gross {fmt(o.gross)} · fees {fmt(o.fees)} · net {fmt(o.pnl)} · {fmt(o.r)} R · {fmt((o.exit_ms-o.entry_ms)/1000)} s</p>)}
    </>}

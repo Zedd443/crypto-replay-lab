@@ -47,7 +47,6 @@ function Replay({mode}) {
   const [candles,setCandles]=useState([]);
   const [tf,setTf]=useState(()=>localStorage.getItem('crl-tf:'+localStorage.getItem('crl-session'))||'1h');
   const [drawings,setDrawings]=useState([]);
-  const [activeSignal,setActiveSignal]=useState(null);
   const [selectedDrawing,setSelectedDrawing]=useState(null);
   const activePlan=drawings.find(d=>d.id===selectedDrawing&&['long_position','short_position'].includes(d.kind));
   const [orders,setOrders]=useState([]);
@@ -305,7 +304,7 @@ function Replay({mode}) {
   return <div>
     <main className="workspace">
       <section className="headline">
-        <strong>{mode==='research'?'Research Lab':session?.strict?'Strict replay':'Exploratory replay'} · {blind?'Hidden':date}</strong>
+        <strong>{mode==='research'?'Research Lab · '+(blind?'Hidden asset':datasets.find(d=>d.id===session?.dataset_id)?.symbol||'Loading'):session?.strict?'Strict replay':'Exploratory replay'} · {blind?'Hidden':date}</strong>
         <div className="headline-actions">
           {mode==='research'&&session&&<label>Replay timeframe <select value={tf} disabled={busy} onChange={e=>changeTf(e.target.value)}>
             {TFS.filter(t=>TF_MILLISECONDS[t]%session.base_ms===0).map(t=><option key={t}>{t}</option>)}
@@ -333,7 +332,7 @@ function Replay({mode}) {
       </section>}
       {mode==='research'&&session&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
         timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session.dataset_id)?.is_demo)}
-        activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
+        selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
       {mode==='replay'&&<section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>
         <div className="toolbar">
           <div className="instrument">
@@ -358,7 +357,6 @@ function Replay({mode}) {
           <ChartPanel strict={session?.strict} candles={candles} timeframe={tf} sessionId={session?.id}
             drawings={drawings} drawingMode={drawingMode} onNewLine={addLine} onUpdateDrawing={updateDrawing} busy={busy}
             selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing} orders={orders}
-            onSignalSelection={setActiveSignal}
             onDrawingMode={setDrawingMode} onRemoveDrawing={removeDrawing}
             fullscreen={Boolean(fullscreen)} onToggleFullscreen={toggleFullscreen}
             paperPosition={activePosition} onAdjustPosition={adjustPosition}
@@ -401,7 +399,7 @@ function Replay({mode}) {
         </div>
         {review&&!session?.strict&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
           timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session?.dataset_id)?.is_demo)}
-          activeSignal={activeSignal} selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
+          selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
       </section>}
     </main>
   </div>;

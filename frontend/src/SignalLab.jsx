@@ -1,125 +1,147 @@
-import MetricGuide from './MetricGuide.jsx';
-import {duration} from './holding.js';
 import React,{useMemo,useState,useEffect} from 'react';
-import {SIGNALS,HOLDING_PERIODS,backtestIndicator,compareHoldingPeriods} from './signalBacktest.js';
-import {DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS} from './indicators.js';
+import MetricGuide from './MetricGuide.jsx';
+import SignalPreview,{Curves} from './SignalPreview.jsx';
+import Evaluation from './Evaluation.jsx';
+import {duration} from './holding.js';
+import {TF_MILLISECONDS} from './ghostScenario.js';
+import {HOLDING_PERIODS,backtestSignal} from './signalBacktest.js';
+import {kalmanModes,ruleFor,signalsFor,SIGNALS} from './tradingRules.js';
+import {INDICATORS,DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS,calculateIndicator} from './indicators.js';
+import {useSelection,selectRule} from './signalSelection.js';
 
-const format=(x,n=2)=>x==null||!Number.isFinite(x)?'—':Number(x).toFixed(n);
-const percent=x=>x==null?'—':format(x)+'%';
-export default function SignalLab({candles,timeframe,isDemo,activeSignal}){
-  const [id,setId]=useState('bos');
-  const [settings,setSettings]=useState(DEFAULT_INDICATOR_OPTIONS);
-  const [holding,setHolding]=useState(5);
-  const [side,setSide]=useState('both');
-  const [feePct,setFeePct]=useState(.04);
-  const [slippagePct,setSlippagePct]=useState(.02);
-  const [exit,setExit]=useState('time');
-  const [targetPct,setTargetPct]=useState(2);
-  const [stopPct,setStopPct]=useState(1);
-  const [split,setSplit]=useState(70);
+const fmt=(x,unit='')=>Number.isFinite(x)?x.toFixed(3)+unit:'—';
+const pct=x=>fmt(x,'%');
+const when=ms=>new Date(ms).toISOString().slice(0,16).replace('T',' ');
+const names=Object.fromEntries(INDICATORS.map(([id,label])=>[id,label]));
+const menu=['Adaptation','Experimental'].map(mode=><optgroup label={mode==='Adaptation'?'Published method adaptations':'Experimental combinations'} key={mode}>
+  {SIGNALS.filter(s=>s.mode===mode).sort((a,b)=>a.label.localeCompare(b.label)).map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
+</optgroup>);
+function Summary({result}){
+  return <div className="signal-table-wrap"><table className="signal-table" aria-label="Performance breakdown">
+    <thead><tr>{['Sample','Closed','Win rate','Avg net','Sum (pp)','Profit factor','Max DD (pp)','Avg bars','Sharpe / trade'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+    <tbody>{[['Selected',result.summary],['Long',result.long],['Short',result.short],['In sample',result.insample],['Out of sample',result.oos]].map(([label,s])=>
+      <tr key={label}><td>{label}</td><td>{s.count}</td><td>{pct(s.winRate)}</td><td>{pct(s.expectancy)}</td>
+       <td>{s.count?fmt(s.totalNetPct):'—'}</td><td>{fmt(s.profitFactor)}</td><td>{s.count?fmt(s.maxDrawdown):'—'}</td><td>{fmt(s.avgBars)}</td><td>{fmt(s.sharpe)}</td></tr>)}</tbody>
+  </table></div>;
+}
+export default function SignalLab({candles,timeframe,isDemo}){
+  const active=useSelection();
+  const [id,pick]=useState(active?.id||'kalman');
+  const [settings,edit]=useState(()=>({...DEFAULT_INDICATOR_OPTIONS,...(active?{[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}:{})}));
+  const [exit,setExit]=useState('opposite'),[side,setSide]=useState('both');
+  const [inputs,setInputs]=useState({holding:5,feePct:.05,slippagePct:0,stopPct:1,targetPct:2,split:70});
+  const [raw,toggle]=useState(false);
   useEffect(()=>{
-    if(activeSignal?.id&&SIGNALS.some(x=>x.id===activeSignal.id)){
-      setId(activeSignal.id);
-      if(activeSignal.parameters)setSettings(prev=>({...prev,[activeSignal.id]:activeSignal.parameters}));
-    }
-  },[activeSignal?.id,activeSignal?.parameters]);
-  const options=useMemo(()=>({
-    holding,side,feePct,slippagePct,split:split/100,
-    ...(exit==='tp-sl'?{targetPct,stopPct}:{})
-  }),[holding,side,feePct,slippagePct,split,exit,targetPct,stopPct]);
-  const result=useMemo(()=>backtestIndicator(candles,id,settings[id],options),
-    [candles,id,settings,options]);
-  const comparisons=useMemo(()=>compareHoldingPeriods(candles,id,settings[id],options),
-    [candles,id,settings,options]);
-  const s=result.summary,ci=s.winRateCI;
-  const renderMetrics=(label,item)=><div className="signal-stat" key={label}>
-    <small>{label}</small><strong>{label==='Trades'?item:percent(item)}</strong>
-  </div>;
+    if(active){pick(active.id);edit(prev=>({...prev,[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}))}
+  },[active]);
+  const span=TF_MILLISECONDS[timeframe],params=settings[id]||{};
+  const rule=ruleFor(id,params);
+  const timed=exit==='time'||exit==='tp-sl',bracket=exit==='bracket'||exit==='tp-sl';
+  const fields=[
+    ...(timed?[['holding','Holding period',5,1,200]]:[]),
+    ...(bracket?[['stopPct','Stop loss %',1,.001,99],['targetPct','Take profit %',2,.001,99]]:[]),
+    ['feePct','Fee % per side',.05,0,5],['slippagePct','Slippage % per fill',0,0,5],['split','In sample %',70,50,90]
+  ];
+  const definitions=INDICATOR_SETTINGS[id]||[];
+  const integer=k=>!['ratio','deviation','threshold','minGap','stopPct','targetPct','feePct','slippagePct'].includes(k);
+  const allowed=(source,[key,,base,min,max])=>{
+    const v=source[key]??base;
+    return v!==''&&+v>=min&&+v<=max&&(!integer(key)||Number.isInteger(+v));
+  };
+  const valid=fields.every(f=>allowed(inputs,f))&&definitions.every(f=>allowed(params,f))&&
+    (id!=='macd'||+params.fast<+params.slow);
+  const input=(source,change)=>([key,label,base,min,max])=><label key={key}>{label}
+    <input type="number" aria-label={label} min={min} max={max} step={integer(key)?1:'any'}
+      value={source[key]??base} aria-invalid={!allowed(source,[key,label,base,min,max])}
+      onChange={e=>change({...source,[key]:e.target.value})}/>
+  </label>;
+  const bars=useMemo(()=>candles.filter(c=>c.complete),[candles]);
+  const {events,overlay}=useMemo(()=>{
+    if(!valid)return {events:[]};
+    const output=calculateIndicator(id,bars,params);
+    return {events:signalsFor(id,bars,params,span,output),
+      overlay:INDICATORS.find(row=>row[0]===id)[2]==='overlay'?output.series[0].points:undefined};
+  },[id,bars,params,span,valid]);
+  const options={...inputs,exitMode:exit,side,span,split:inputs.split/100};
+  const result=backtestSignal(bars,events,options);
+  const s=result.summary;
+  const comparisons=timed?HOLDING_PERIODS.map(holding=>backtestSignal(bars,events,{...options,holding})):[];
+  function apply(){
+    const ids=JSON.parse(localStorage.getItem('crl-enabled-indicators')||'["ema"]');
+    const all=JSON.parse(localStorage.getItem('crl-indicator-settings')||'{}');
+    const normalized=Object.fromEntries(definitions.map(([key,,base])=>[key,Number(params[key]??base)]));
+    all[id]={...all[id],...normalized,trigger:params.trigger||'price',source:'close',higher:''};
+    localStorage.setItem('crl-enabled-indicators',JSON.stringify([...new Set([...ids,id])]));
+    localStorage.setItem('crl-indicator-settings',JSON.stringify(all));
+    selectRule(id,all[id]);
+    window.dispatchEvent(new CustomEvent('plot-signal',{detail:{id,parameters:all[id]}}));
+  }
+  const applied=active?.id===id&&(params.trigger||'price')===(active.parameters.trigger||'price')&&definitions.every(([key,,base])=>+(params[key]??base)===+(active.parameters[key]??base));
   return <section className="signal-lab" aria-label="Signal backtesting research">
-    <div className="signal-warning">
-      {isDemo&&<strong>DEMO DATA — results are not market evidence. </strong>}
-      Only visible closed candles are used. Entry is at the next open. Fees and slippage are included. Funding and liquidation are excluded.
+    <div className="rule-heading"><strong>{isDemo?'Synthetic data · ':''}{timeframe} · {bars.length} closed replay bars</strong>
+      <button disabled={!valid||applied} onClick={apply}>{applied?'On chart':'Show signals on chart'}</button>
     </div>
     <div className="signal-controls">
-      <label>Signal
-        <select aria-label="Backtest signal" value={id} onChange={e=>setId(e.target.value)}>
-          {SIGNALS.map(x=><option value={x.id} key={x.id}>{x.label}</option>)}
-        </select>
-      </label>
-      <label>Holding (bars)
-        <input aria-label="Holding period" type="number" min="1" max="200"
-          value={holding} onChange={e=>setHolding(Math.max(1,Math.min(200,Math.floor(+e.target.value)||1)))}/>
-      </label>
-      <label>Direction
-        <select aria-label="Signal direction" value={side} onChange={e=>setSide(e.target.value)}>
-          <option value="both">Both</option><option value="long">Long</option><option value="short">Short</option>
-        </select>
-      </label>
-      <label>Exit method
-        <select aria-label="Signal exit method" value={exit} onChange={e=>setExit(e.target.value)}>
-          <option value="time">Holding period</option>
-          <option value="tp-sl">TP/SL or holding limit</option>
-        </select>
-      </label>
-      <label>Fee % per side
-        <input type="number" min="0" max="5" step="any" value={feePct}
-          onChange={e=>setFeePct(Math.min(5,Math.max(0,Number(e.target.value))))}/>
-      </label>
-      <label>Slippage % per side
-        <input type="number" min="0" max="5" step="any" value={slippagePct}
-          onChange={e=>setSlippagePct(Math.min(5,Math.max(0,Number(e.target.value))))}/>
-      </label>
-      {exit==='tp-sl'&&<>
-        <label>Take profit %
-          <input type="number" min=".01" max="50" step=".1" value={targetPct}
-            onChange={e=>setTargetPct(Math.max(.01,Math.min(50,Number(e.target.value))))}/>
-        </label>
-        <label>Stop loss %
-          <input type="number" min=".01" max="50" step=".1" value={stopPct}
-            onChange={e=>setStopPct(Math.max(.01,Math.min(50,Number(e.target.value))))}/>
-        </label>
-      </>}
-      <label>Train split %
-        <input type="number" min="50" max="90" step="5" value={split}
-          onChange={e=>setSplit(Math.max(50,Math.min(90,Number(e.target.value))))}/>
-      </label>
+      <label>Indicator<select aria-label="Backtest signal" value={id} onChange={e=>pick(e.target.value)}>
+        {menu}
+      </select></label>
+      {id==='kalman'&&<label>Kalman rule<select value={params.trigger||'price'}
+        onChange={e=>edit({...settings,kalman:{...params,trigger:e.target.value}})}>
+        {Object.entries(kalmanModes).map(([value,title])=><option key={value} value={value}>{title}</option>)}
+      </select></label>}
+      <label>Direction<select aria-label="Signal direction" value={side} onChange={e=>setSide(e.target.value)}>
+        <option value="both">Long & short</option><option value="long">Long only</option><option value="short">Short only</option>
+      </select></label>
+      <label>Exit method<select aria-label="Signal exit method" value={exit} onChange={e=>setExit(e.target.value)}>
+        <option value="opposite">Opposite signal</option><option value="time">Fixed bars</option>
+        <option value="bracket">TP / SL only</option><option value="tp-sl">TP / SL or bar limit</option>
+      </select></label>
+      {definitions.map(input(params,v=>edit({...settings,[id]:v})))}
     </div>
-    <p className="signal-context">Holding · {holding} × {timeframe} = {duration(holding,timeframe)} {exit==='tp-sl'?'maximum. The first target or stop can end the trade earlier.':'until the final candle closes.'} Durations assume consecutive candles.</p>
-    <div className="signal-params">
-      {(INDICATOR_SETTINGS[id]||[]).map(([key,label,base,min,max])=><label key={key}>
-        {label}<input type="number" step={['minGap','deviation','threshold'].includes(key)?.1:1}
-          min={min} max={max} value={settings[id]?.[key]??base}
-          onChange={e=>setSettings(prev=>({...prev,[id]:{...(prev[id]||{}),
-            [key]:Number(e.target.value)}}))}/>
-      </label>)}
+    <div className="rule-description"><strong>{rule.mode} · {names[id]}</strong> {rule.description}
+      {' '}<a href={rule.url} target="_blank" rel="noreferrer">Method reference</a>
+      {id==='kalman'&&<p>The filter starts from the preceding close for each window. Higher Q/R reacts faster.</p>}
+      <p>{rule.mode==='Experimental'?'Local hypothesis. The source covers a related concept, not this combined rule.':'Local implementation of a published method. Results have not been independently replicated.'}</p>
     </div>
-    <div className="signal-stat-row">
-      {renderMetrics('Trades',s.count)}
-      {renderMetrics('Win rate',s.winRate)}
-      <div className="signal-stat"><small>Max net drawdown</small><strong>{s.count?format(s.maxDrawdown)+' pp':'—'}</strong></div>
-      {renderMetrics('Avg net return',s.avgReturn)}
-      <div className="signal-stat"><small>Profit factor</small><strong>{format(s.profitFactor)}</strong></div>
-      <div className="signal-stat"><small>Completed / pending</small><strong>{s.count} / {result.pending}</strong></div>
-    </div>
-    <p className="signal-context">{s.wins} wins · {s.losses} losses · Average holding {format(s.avgBars,1)} bars · 95% win rate interval {ci?percent(ci[0])+' – '+percent(ci[1]):'—'}.
-      {s.count<30?' Fewer than 30 completed signals.':''} {s.ambiguities} bars touched both exits (stop first). Signals can overlap. Drawdown adds net returns in exit order without compounding.</p>
-    <MetricGuide/>
-    <h3>Holding period comparison · {timeframe.toUpperCase()}</h3>
-    <div className="signal-table-wrap"><table className="signal-table">
-      <thead><tr><th>Holding</th><th>Duration</th><th>Trades</th><th>Win rate</th><th>Avg net %</th>
-        <th>Profit factor</th><th>Max DD (pp)</th><th>OOS trades</th><th>OOS win rate</th><th>OOS avg net %</th></tr></thead>
-      <tbody>{comparisons.map(row=><tr key={row.holding} className={row.holding===holding?'active':''}>
-        <td>{row.holding} {row.holding===1?'candle':'candles'}</td><td>{duration(row.holding,timeframe)}</td><td>{row.summary.count}</td>
-        <td>{percent(row.summary.winRate)}</td><td>{percent(row.summary.expectancy)}</td>
-        <td>{format(row.summary.profitFactor)}</td><td>{row.summary.count?format(row.summary.maxDrawdown):'—'}</td>
-        <td>{row.oos.count}</td><td>{percent(row.oos.winRate)}</td>
-        <td>{percent(row.oos.expectancy)}</td>
-      </tr>)}</tbody></table></div>
-    <div className="signal-warning">
-      Chronological split: first {split}% of closed candles in-sample, remainder out-of-sample (OOS).
-      Trades crossing the boundary are omitted from each segment. Changing settings based on
-      these results contaminates the holdout; use fresh data for confirmation.
-      Dataset window contains {result.usedBars} closed candles.
-    </div>
+    <div className="signal-controls">{fields.map(input(inputs,setInputs))}</div>
+    {!valid?<p role="alert">Check the field limits. Bar counts must be whole numbers and fast EMA must be shorter than slow EMA.</p>:<>
+      <p className="signal-context">BUY and SELL mark closed-bar decisions. Entry at the next open. One position at a time. The preview includes signals skipped by position and direction filters. Charts share the rule and its settings. Live uses its own market and bars.
+        {' '}{exit==='opposite'?'Exit at the open after an opposite signal. Reverse only when the selected direction allows it.':
+        timed?inputs.holding+' × '+timeframe+' = '+duration(+inputs.holding,timeframe)+(bracket?' maximum. TP or SL may exit earlier.':' from entry open through the final close.'):'No bar limit. Only a stop or target closes a trade.'}
+        {bracket?' If both levels are reached within one candle, the stop wins unless the opening price already triggered an exit.':''}
+        {' '}Indicator periods count historical bars. Fees apply to both fills. Funding and liquidation are excluded.</p>
+      <div className="signal-stat-row">
+        {[['Closed trades',s.count],['Win rate',pct(s.winRate)],['Avg net / trade',pct(s.avgReturn)],['Net sum',s.count?fmt(s.totalNetPct,' pp'):'—'],
+          ['Profit factor',fmt(s.profitFactor)],['Max drawdown',s.count?fmt(s.maxDrawdown,' pp'):'—']].map(([label,value])=>
+          <div className="signal-stat" key={label}><small>{label}</small><strong>{value}</strong></div>)}
+      </div>
+      <p className="signal-context">{events.length} signals · {result.skipped} ignored while in a position · {result.open?(result.open.dir>0?'Long':'Short')+' still open':result.pending?'Waiting for next open':'No outstanding position'} · {result.gaps} interrupted by gaps.
+        {!s.count&&(events.length?' No completed trade yet. Only closed trades enter the metrics.':' No confirmed signal in this window.')}
+        {' '}Average time held {s.count?duration(Math.round(s.avgBars*span/60000),'1m'):'—'}{bracket?' (exit bar counted in full except opening gaps)':''}.
+        {s.count<30?' Fewer than 30 closed trades. Treat estimates cautiously.':''}</p>
+      <SignalPreview bars={bars} markers={events} overlay={overlay}/>
+      <Curves trades={result.trades}/>
+      <Summary result={result}/>
+      <p className="signal-context">Returns in percentage points (pp) are additive. Sharpe per trade divides mean net return by sample standard deviation with zero benchmark, without annualization. Out of sample uses the last {100-inputs.split}% of bars. Trades spanning the split are excluded from both subsets. Changing settings after viewing results can bias them.</p>
+      <details className="metric-guide"><summary>Trade history · {s.count} closed</summary>
+        <div className="signal-table-wrap"><table className="signal-table" aria-label="Signal trades"><thead><tr>
+          {['Side','Entry UTC','Entry price','Exit bar UTC','Exit price','Reason','Bars','Gross','Fee','Net'].map(v=><th key={v}>{v}</th>)}
+        </tr></thead><tbody>{result.trades.slice().reverse().map(t=><tr key={t.entryTime}>
+          <td>{t.direction}</td><td>{when(t.entryTime)}</td><td>{+t.entry.toPrecision(8)}</td><td>{when(bars[t.exitIndex].time)}</td>
+          <td>{+t.exit.toPrecision(8)}</td><td>{t.reason}</td><td>{t.bars}</td><td>{pct(t.grossPct)}</td><td>{pct(t.costPct)}</td><td>{pct(t.netPct)}</td>
+        </tr>)}</tbody></table></div></details>
+      <MetricGuide/>
+      {timed&&<><h3>Holding period comparison · {timeframe}</h3>
+        <div className="signal-table-wrap"><table className="signal-table" aria-label="Holding comparison">
+          <thead><tr>{['Holding','Duration','Trades','Win rate','Avg net','Profit factor','Max DD (pp)','OOS trades','OOS avg net'].map(v=><th key={v}>{v}</th>)}</tr></thead>
+          <tbody>{comparisons.map(r=><tr key={r.holding} className={r.holding===+inputs.holding?'active':''}>
+            <td>{r.holding} {r.holding===1?'candle':'candles'}</td><td>{duration(r.holding,timeframe)}</td>
+            <td>{r.summary.count}</td><td>{pct(r.summary.winRate)}</td><td>{pct(r.summary.expectancy)}</td><td>{fmt(r.summary.profitFactor)}</td><td>{r.summary.count?fmt(r.summary.maxDrawdown):'—'}</td>
+            <td>{r.oos.count}</td><td>{pct(r.oos.expectancy)}</td>
+          </tr>)}</tbody></table></div></>}
+    </>}
+    <details className="metric-guide" onToggle={e=>toggle(e.currentTarget.open)}><summary>Forward returns</summary>
+      {raw&&<Evaluation {...{candles,timeframe,isDemo}}/>}
+    </details>
   </section>;
 }

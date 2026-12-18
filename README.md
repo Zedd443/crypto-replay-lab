@@ -42,16 +42,22 @@ Open [Live](http://127.0.0.1:5173/#/live) or [Replay](http://127.0.0.1:5173/#/re
    - Open **Watchlist**, choose a scanner study and use **Scan** to compare closed bars or **Show on chart** to plot it. **Alerts** and **Trade** each have a separate panel. Keep this Live instrument and interval open for alert checks. Desktop notifications require permission.
 2. In Data import history. In Replay select the dataset and start a new strict session at a UTC time or a random point. The initial synthetic example is exploratory. Strict sessions block rewind and ghost previews. Start a separate run to try again. Rewinding exploratory sessions flags contamination.
 3. Step in the selected interval. At 1× playback waits one second per step plus processing time. Changing interval preserves the UTC cursor. A partial higher bar uses only available base candles. Companion charts show closed intervals for the same symbol. Weekly panels need weeks of history.
-4. Use Trade for a simulated bracket or Advanced paper orders in strict replay. Review the corresponding journal. Use **Review** for exploratory session analytics. In Research inspect forward returns separately at 1, 3, 5, 10, 20 or 50 bars. Small samples, repeated searches and overlapping features can mislead.
+4. Use Trade for a simulated bracket or Advanced paper orders in strict replay. Review the corresponding journal. Use **Review** for exploratory session analytics. Open Research to test a trading rule on visible, closed replay candles. Small samples, repeated searches and overlapping features can mislead.
 5. Settings changes theme, candle colors and linked layouts. Heikin Ashi changes display only. Use PNG for a chart snapshot and CSV for tabular exports.
 
 Shortcuts outside form fields include I for indicators, H for a horizontal line, T for a trend line, F for Fibonacci, Esc to cancel and Delete for an unlocked selection. In Replay use Space to play or pause and arrows to step, with Shift for ten bars. Strict mode permits forward steps only. In Live use Ctrl+K for symbol search, Ctrl+Z and Ctrl+Shift+Z for drawing undo and redo.
 
 ## Reading Research results
 
-[Forward returns](docs/screens/forward.png) tests a single study on closed candles from the replay session. The optional second study measures similarity only. Lookback controls how much history goes into the reading. Holding controls how many future bars are measured. Five bars at 15m cover 1h 15m from the next open. The top and bottom groups both measure long returns. Select an entry group to inspect its win rate, average, additive sum, profit factor and maximum drawdown.
+Open **Research → Signal backtest**. Pick a study and read the BUY and SELL conditions beside its method link. For example, Local level Kalman with Price crossover marks a close crossing above the filter as BUY and a cross below as SELL. The filter window counts historical candles. Higher Q/R makes the filter react faster. Use **Show signals on chart** to share the rule and indicator settings with the chart. Live uses its own candles. Direction, exit and cost controls belong to the simulation.
 
-[Signal backtest](docs/screens/signal.png) allows earlier exits with stops and targets. Its drawdown uses net returns ordered by exit bar. Overlapping signals are possible. Return sums and drops are percentage points without compounding. Standard Trade analytics shows gross USDT, while advanced paper journals show net USDT per exit. Expand the metric guide for worked examples.
+[Backtest example](docs/screens/strategy.png) · [Chart markers](docs/screens/arrows.png) · [Default rules and references](docs/SIGNAL_RULES.csv)
+
+Markers record decisions at candle close. The simulation enters at the next open and holds one position at a time. By default the opposite signal closes it at the next open and can reverse it if direction permits. Select a timed exit for a fixed holding period. On 15m, one bar runs from entry open to that candle's close, four bars span one hour. With a stop or target the trade may finish earlier. A remaining open position is excluded from results.
+
+Avg net is the mean return of closed trades after costs. A fee of 0.05% applies separately to entry and exit. Net sum adds equally sized trade returns in percentage points without compounding. Maximum drawdown tracks the largest decline from a prior peak of that cumulative series at trade closes. Expand the trade history to audit fills and the metric guide for examples. Standard Trade analytics uses gross USDT and advanced paper journals use net USDT per exit.
+
+**Forward returns** is a collapsed diagnostic below the backtest. It ranks each reading against 30–250 previous valid readings of the same indicator and measures hypothetical long returns. The optional second study only measures similarity. Neither comparison feeds strategy results.
 
 ## Sources and storage
 

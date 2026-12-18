@@ -21,13 +21,10 @@ test('holding counts active intervals including nonstandard and long periods',()
  assert.equal(duration(5,'1h'),'5h');
  assert.equal(duration(50,'45m'),'1d 13h 30m');
 });
-test('optional peer never changes net outcomes or drawdown',()=>{
+test('optional peer never changes raw forward returns',()=>{
  const rows=Array.from({length:200},(_,i)=>({time:i*60000,open:100,close:i===122?98:101,high:103,low:97,volume:1,complete:true}));
  const alone=evaluate(rows,'roc','',20,.05,60000);
  assert.equal(alone.n,0);
  assert.deepEqual(alone.results,evaluate(rows,'roc','parkinson',20,.05,60000).results);
- const s=alone.results[0].stats.all;
- assert.ok(Math.abs(s.dd-2.1)<1e-9);
- assert.ok(Math.abs(s.total-(78*.9-2.1))<1e-8);
- assert.equal(alone.results[5].stats.upper.dd,null);
+ assert.ok(Math.abs(alone.results[0].base-(78*.9-2.1)/79)<1e-8);
 });

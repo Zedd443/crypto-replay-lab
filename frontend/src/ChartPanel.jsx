@@ -1,3 +1,5 @@
+import {rules,ruleFor,kalmanModes,signalsFor} from './tradingRules.js';
+import {selectRule,useSelection} from './signalSelection.js';
 import {History,Layers,ChartNoAxesCombined,Camera,Download,Maximize,Minimize,Scan,RotateCcw,X,SlidersHorizontal} from 'lucide-react';
 import React, { useEffect, useRef } from 'react';
 import { createChart, BarSeries, AreaSeries, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } from 'lightweight-charts';
@@ -20,7 +22,7 @@ export default function ChartPanel(props){
   return <Chart key={type} {...props} type={type} changeType={value=>{localStorage.setItem('crl-type',value);setType(value)}}/>;
 }
 function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sessionId, drawings:objects, drawingMode, onNewLine, onUpdateDrawing, busy, onDrawingMode, onRemoveDrawing, fullscreen, onToggleFullscreen, paperPosition, onAdjustPosition, positionLocked, onTradeShortcut,
-  selectedDrawing, onSelectDrawing, orders=[], onSignalSelection }) {
+  selectedDrawing, onSelectDrawing, orders=[] }) {
   const count=preferences().columns;
   const [magnet,snap]=React.useState(()=>localStorage.getItem('crl-magnet')==='true');
   const magnetRef=useRef(magnet);magnetRef.current=magnet;
@@ -72,6 +74,7 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
   });
   useEffect(()=>{
     if(!plot)return;
+    selectRule(plot,parameters[plot]);
     setEnabled(ids=>ids.includes(plot)?ids:[...ids,plot]);
     clearPlot();
   },[plot,clearPlot]);
@@ -82,10 +85,24 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
   const [drawingColor,setDrawingColor]=React.useState(()=>{
     try{return localStorage.getItem('crl-drawing-color')||'#f0c266';}catch{return '#f0c266';}
   });
+  const selectedRule=useSelection();
   React.useEffect(()=>{
-    const marker=INDICATORS.find(([id,,kind])=>kind==='marker'&&enabled.includes(id));
-    if(marker)onSignalSelection?.({id:marker[0],parameters:parameters[marker[0]]});
-  },[enabled,parameters,onSignalSelection]);
+    function apply(event){
+      const {id,parameters:opts}=event.detail;
+      setEnabled(ids=>ids.includes(id)?ids:[...ids,id]);
+      setParameters(old=>({...old,[id]:opts}));
+    }
+    window.addEventListener('plot-signal',apply);
+    return ()=>window.removeEventListener('plot-signal',apply);
+  },[]);
+  React.useEffect(()=>{
+    const id=selectedRule?.id;
+    if(!id)return;
+    if(!enabled.includes(id)){selectRule(null);return}
+    const opts=parameters[id]||{};
+    if(opts.higher||opts.source&&opts.source!=='close')selectRule(null);
+    else if(JSON.stringify(opts)!==JSON.stringify(selectedRule.parameters))selectRule(id,opts);
+  },[enabled,parameters,selectedRule]);
   const catalog=React.useMemo(()=>{
     const copies=enabled.filter(key=>key.includes('#')).flatMap(key=>{
       const item=INDICATORS.find(row=>row[0]===key.split('#')[0]);
@@ -103,8 +120,11 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
     }
     const source=opts.source||'close';
     if(source!=='close')rows=rows.map(c=>({...c,close:c[source]}));
-    return [{id,label,kind,bars:rows.length,...calculateIndicator(base,rows,opts)}];
-  }),[enabled,candles,parameters,catalog,timeframe]);
+    const output=calculateIndicator(base,rows,opts);
+    if(selectedRule?.id===id&&!opts.higher&&source==='close')
+      output.markers=signalsFor(base,rows,opts,TF_MILLISECONDS[timeframe],output);
+    return [{id,label,kind,bars:rows.length,...output}];
+  }),[enabled,candles,parameters,catalog,timeframe,selectedRule]);
   function duplicate(id){
     const base=id.split('#')[0];
     let suffix=2;while(enabled.includes(base+'#'+suffix))suffix++;
@@ -121,10 +141,15 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
   React.useEffect(()=>{try{localStorage.setItem('crl-enabled-indicators',JSON.stringify(enabled));}catch{/* ignored */}},[enabled]);
   React.useEffect(()=>{try{localStorage.setItem('crl-indicator-settings',JSON.stringify(parameters));}catch{/* ignored */}},[parameters]);
   const updateParameter=(id,key,value)=>setParameters(old=>({...old,[id]:{...(old[id]||{}),[key]:Number(value)}}));
-  const toggleIndicator=id=>setEnabled(previous=>{
-    if(previous.includes(id))return previous.filter(value=>value!==id);
-    return [...previous,id];
-  });
+  const toggleIndicator=id=>{
+    if(enabled.includes(id)){
+      if(selectedRule?.id===id)selectRule(null);
+      setEnabled(enabled.filter(item=>item!==id));
+    }else{
+      setEnabled([...enabled,id]);
+      if(rules[id])selectRule(id,parameters[id]);
+    }
+  };
   const firstAnchor = useRef(null);
   const polyPoints = useRef([]);
   const [polyCount,setPolyCount]=React.useState(0);
@@ -550,7 +575,15 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
       }
       return output;
     });
-    const indicators=activeIndicators.flatMap(item=>item.markers||[]);
+    const indicators=activeIndicators.flatMap(item=>{
+      const marks=item.markers||[];
+      return marks.map((m,i)=>{
+        if(!['BUY','SELL'].includes(m.text))return m;
+        const step=TF_MILLISECONDS[timeframe]/1000;
+        const dense=[marks[i-1],marks[i+1]].some(other=>other&&Math.abs(m.time-other.time)<6*step);
+        return dense?{...m,text:m.text==='BUY'?'B':'S'}:m;
+      });
+    });
     series.setMarkers([...indicators,...tradeMarkers].sort((a,b)=>a.time-b.time));
   },[activeIndicators,orders,candles,timeframe,showClosedMarkers]);
 
@@ -662,10 +695,22 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
           {label}<small>{kind==='pane'?'Lower pane':kind==='marker'?'Markers':'On price'}</small></label>
           {enabled.includes(id)&&editing===id&&<div className="indicator-params">{(INDICATOR_SETTINGS[id.split('#')[0]]||[]).map(
             ([key,title,base,min,max])=><label key={key} title={title}>{title}
-              <input type="number" step={['deviation','minGap','threshold'].includes(key)?0.1:1}
+              <input type="number" step={key==='ratio'?.0001:['deviation','minGap','threshold'].includes(key)?0.1:1}
                 min={min} max={max} value={parameters[id]?.[key]??base}
                 onChange={e=>updateParameter(id,key,e.target.value)}/></label>
           )}
+            {rules[id]&&<div className="rule-toggle">
+              <button aria-pressed={selectedRule?.id===id} onClick={()=>{
+                if(selectedRule?.id===id){selectRule(null);return}
+                const opts={...parameters[id],source:'close',higher:''};
+                setParameters({...parameters,[id]:opts});selectRule(id,opts);
+              }}>BUY / SELL · {selectedRule?.id===id?'On':'Off'}</button>
+              {id==='kalman'&&<label>Kalman rule<select value={parameters[id]?.trigger||'price'}
+                onChange={e=>setParameters({...parameters,[id]:{...parameters[id],trigger:e.target.value}})}>
+                {Object.entries(kalmanModes).map(([value,title])=><option key={value} value={value}>{title}</option>)}
+              </select></label>}
+              <p>{ruleFor(id,parameters[id]).mode} · {ruleFor(id,parameters[id]).description} Uses closed chart bars and close price. One active rule at a time.</p>
+            </div>}
             {kind!=='marker'&&<><input type="color" aria-label={'Line color '+label} value={parameters[id]?.color||'#7cbbff'}
               onChange={e=>setParameters({...parameters,[id]:{...parameters[id],color:e.target.value}})}/>
               <select aria-label={'Line style '+label} value={parameters[id]?.style||0} onChange={e=>updateParameter(id,'style',e.target.value)}>
@@ -744,7 +789,7 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
         return <div key={id}>
           <button title={'Edit '+label} onClick={()=>{editStudy(id);search(id);filterBy('Enabled');setIndicatorMenu(true);setDrawingListOpen(false);setToolMenu(false)}}>
             <i style={{background:parameters[id]?.color||line?.color||'#39ceb2'}}/>
-            <span>{line?.label||label}</span><b>{value}</b>
+            <span>{line?.label||label}</span>{selectedRule?.id===id&&<small title={ruleFor(id,parameters[id]).description+' B = BUY, S = SELL. Signals on closed bars, not fills.'}>BUY / SELL</small>}<b>{value}</b>
           </button>
           <button aria-label={'Remove study '+label} onClick={()=>toggleIndicator(id)}><X/></button>
         </div>

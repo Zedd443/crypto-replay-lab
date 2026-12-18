@@ -9,7 +9,8 @@ test('entry occurs after confirmed signal, not on its candle',()=>{
  const r=backtestSignal(candles,markers,{holding:2,feePct:0,slippagePct:0});
  assert.equal(r.trades.length,1);
  assert.equal(r.trades[0].entryTime,120000);
- assert.equal(r.trades[0].exitTime,180000);
+ assert.equal(r.trades[0].exitIndex,2);
+ assert.equal(r.trades[0].exitTime,240000); // Close of the bar that opened at 180000.
 });
 test('incomplete holding periods are pending, no future-bar leakage',()=>{
  const candles=[c(60000,100,101,99,100),c(120000,100,101,99,100),

@@ -149,10 +149,12 @@ test('signal lab calculates holding-period rows without mock numbers',async({pag
   await page.getByRole('button',{name:'Review',exact:true}).click();
   await page.getByRole('button',{name:'Signal backtest'}).click();
   await expect(page.getByLabel('Backtest signal')).toBeVisible();
+  await expect(page.getByLabel('Holding period')).toHaveCount(0);
+  await page.getByLabel('Signal exit method').selectOption('time');
   await expect(page.getByText('Holding period comparison')).toBeVisible();
-  await expect(page.locator('.signal-table tbody tr')).toHaveCount(6);
+  await expect(page.locator('table[aria-label="Holding comparison"] tbody tr')).toHaveCount(6);
   await page.getByLabel('Holding period').fill('10');
-  await expect(page.locator('.signal-table tbody tr.active td').first()).toHaveText('10 candles');
+  await expect(page.locator('table[aria-label="Holding comparison"] tbody tr.active td').first()).toHaveText('10 candles');
 });
 
 test('future plotting slots show and persist a drawing beyond latest replay candle',async({page})=>{

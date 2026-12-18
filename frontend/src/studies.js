@@ -69,9 +69,9 @@ batch('Trend',[
    const alpha=sq(2/31+(2/3-2/31)*(path(d)?abs(p-prev)/path(d):0));
    return c.reduce((a,z)=>a+alpha*(z-a),prev);
  },'overlay','QC'],
- ['kalman','Local level Kalman · Q/R 0.05',({c,prev})=>{
+ ['kalman','Local level Kalman',({c,prev},{ratio=.05}={})=>{
    let uncertainty=1;
-   return c.reduce((a,z)=>{const k=(uncertainty+.05)/(uncertainty+1.05);uncertainty=k;return a+k*(z-a)},prev);
+   return c.reduce((a,z)=>{const k=(uncertainty+ratio)/(uncertainty+1+ratio);uncertainty=k;return a+k*(z-a)},prev);
  },'overlay'],
  ['holt','Holt one-step forecast',({c,prev})=>{
    let a=prev,b=0;for(const y of c){const old=a;a=.35*y+.65*(a+b);b=.2*(a-old)+.8*b}return a+b;
@@ -261,7 +261,7 @@ batch('Cycles',[
  }]
 ]);
 export const studies=grouped;
-export function studyValues(id,bars,n){
+export function studyValues(id,bars,n,options={}){
  const study=studies[id];
  if(!study||!Number.isInteger(n)||n<10||n>100)throw RangeError('Expected a period from 10 to 100');
  let start=0,step=null;
@@ -272,7 +272,7 @@ export function studyValues(id,bars,n){
      if(delta!==step||delta<=0)start=i;
    }
    if(i-start<n||id==='pivot'&&bar.complete===false)return null;
-   const result=study.calculate(windowData(bars.slice(i-n,i+1)));
+   const result=study.calculate(windowData(bars.slice(i-n,i+1)),options);
    return Number.isFinite(result)?result:null;
  });
 }

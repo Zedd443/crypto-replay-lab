@@ -65,7 +65,7 @@ export default function Live(){
           <button key={id} aria-pressed={id===scanId} onClick={e=>{study(id);search('');e.currentTarget.closest('details').open=false}}>{title}</button>)}</div>
       </details>
       <button className="plot-study" onClick={()=>{requestPlot(scanId);toggle('')}}><ChartNoAxesCombined/>{plot?'Waiting for bars…':'Show on chart'}</button>
-      <p>Scan checks the last closed candle. Star pairs in Markets to follow them.</p>
+      <p>Scan ranks indicator values on the last closed bar. BUY / SELL rules run on the chart. Star pairs in Markets to follow them.</p>
       {[...watch].sort((a,b)=>(+results[b]||0)-(+results[a]||0)).map(name=><div className="ticker" key={name}>
         <button className={symbol===name?'active':''} onClick={()=>pick(name)}>{name}</button>
         <span>{results[name]}</span><button aria-label={'Remove '+name} onClick={()=>setWatch(watch.filter(x=>x!==name))}><X/></button></div>)}

@@ -7,7 +7,8 @@ KEYS = ['indicator', 'minutes', 'exitMode', 'holding']
 
 
 def paired(frame, passed):
-    scored = frame.assign(ok=passed, profitable=frame.stress_pp.gt(0))
+    metric='stress_marked_pp' if 'stress_marked_pp' in frame else 'stress_pp'
+    scored = frame.assign(ok=passed, profitable=frame[metric].gt(0),stress_pp=frame[metric])
     scored['stress_pp']=scored.stress_pp.where(scored.n.gt(0))
     def stage(name):
         return scored.loc[scored.stage == name, KEYS + ['pair','ok','profitable','stress_pp','n']]
@@ -26,7 +27,7 @@ def paired(frame, passed):
     return both,summary
 
 
-def write_reports(root, audit, bench, final, max_dd):
+def write_reports(root, audit, bench, final, max_dd, max_equity_dd=80):
     root=Path(root)
     panels=[]
     presets=[]
@@ -39,13 +40,14 @@ def write_reports(root, audit, bench, final, max_dd):
             n=int(r.n),net_pp=float(r.net_pp),stress_pp=float(r.stress_pp),
             kind=kind,passed=bool(passed),warmup=int(getattr(r,"warmup",0)),funding=hasattr(r,"funding_complete")))
     if len(final):
-        for r in final.sort_values(['passed_validation','validation_stress_pp'],ascending=False).itertuples():
+        for r in final.sort_values(['passed_validation','validation_stress_marked_pp' if 'validation_stress_marked_pp' in final else 'validation_stress_pp'],ascending=False).itertuples():
             export(r,'Optimizer',r.final_start,r.end_exclusive,r.passed_final)
     for name,frame in [('benchmark',bench),('audit',audit)]:
         if not len(frame):
             continue
         if name=='benchmark':
             passed=frame.positive_and_ahead & frame.enough_trades & frame.stress_dd_pp.le(max_dd)
+            if 'stress_adverse_dd_pct' in frame:passed &= frame.stress_adverse_dd_pct.le(max_equity_dd)
         else:
             passed=frame.passed
         both,summary=paired(frame,passed)

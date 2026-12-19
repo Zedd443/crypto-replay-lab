@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "purpose": "research_only",
+  "start": "2023-01-01",
+  "end_exclusive": "2026-12-01",
+  "historical_status": "exploratory",
+  "discovery": {"min_reviewed": 250, "min_distinct_accepted": 100},
+  "budget": {"replication": 23, "modification": 30, "combination": 15, "intraday": 12},
+  "max_modifications_per_parent": 3,
+  "universe": {"mode": "pit_liquidity", "listing_age_days": 365, "lookback_days": 30, "min_median_dollar_volume": 2000000, "max_assets": 50, "exclude_stablecoin": true},
+  "sizing": "equal_capital_fixed_sleeves_1x",
+  "missing_data": "invalidate_no_fabricated_fill",
+  "scenarios": {"S0": {"feePct": 0.05, "slippagePct": 0.01}, "S1": {"feePct": 0.1, "slippagePct": 0.02}, "S2": {"feePct": 0.1, "slippagePct": 0.03}},
+  "screen": {"max_equity_dd_pct": 80, "min_trades_per_year_portfolio": 100},
+  "statistics": {"fwer": 0.1, "block_days": [5, 10, 20, 40], "bootstrap_reps": 999, "thinning_draws": 500, "seed": 8341},
+  "forward": {"falsification_months": 6, "minimum_confirmation_months": 12, "automatic_capital_deployment": false},
+  "configs": []
+}

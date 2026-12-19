@@ -1,0 +1,53 @@
+[
+  {
+    "id": "catching-crypto-trends-2025",
+    "source": "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=5209907",
+    "title": "Catching Crypto Trends",
+    "publication_date": "2025",
+    "market": "multi-exchange spot cryptocurrency",
+    "timeframe": "daily",
+    "sample_period": "2015 to March 2025",
+    "original_rules": "Ensemble of multiple breakout lookbacks; long-only reference, trailing midpoint exit, volatility-scaled weights, point-in-time liquidity.",
+    "costs": "Source net results; exact execution and rebalance details require extraction.",
+    "reported_performance": "Source reports historical net CAGR about 18%; not independently reproduced.",
+    "limitations": "Different venue, history, sizing and universe; no equivalent local engine yet.",
+    "reproducibility": "partial",
+    "independent_replication": "unverified",
+    "review_status": "partial_review",
+    "distinct_key": "daily-donchian-ensemble"
+  },
+  {
+    "id": "bis-crypto-carry",
+    "source": "https://www.bis.org/publ/work1087.htm",
+    "title": "Crypto carry",
+    "publication_date": "2023",
+    "market": "crypto spot and futures",
+    "timeframe": "not yet extracted",
+    "sample_period": "not yet extracted",
+    "original_rules": "Spot-futures carry and segmentation; economic mechanism, not a verified perpetual trading implementation.",
+    "costs": "not yet extracted",
+    "reported_performance": "not yet extracted",
+    "limitations": "Requires both legs, funding/settlement, basis and margin.",
+    "reproducibility": "partial",
+    "independent_replication": "unverified",
+    "review_status": "partial_review",
+    "distinct_key": "crypto-carry"
+  },
+  {
+    "id": "liu-tsyvinski-wu-factors",
+    "source": "https://www.nber.org/papers/w25882",
+    "title": "Common Risk Factors in Cryptocurrency",
+    "publication_date": "2019 working paper; 2022 journal publication",
+    "market": "cross-sectional cryptocurrencies",
+    "timeframe": "not yet extracted",
+    "sample_period": "not yet extracted",
+    "original_rules": "Market, size and momentum factors; not a direct futures rule.",
+    "costs": "not yet extracted",
+    "reported_performance": "not yet extracted",
+    "limitations": "Requires historical constituents including delisted coins; factor evidence not a net perpetual strategy.",
+    "reproducibility": "partial",
+    "independent_replication": "unverified",
+    "review_status": "partial_review",
+    "distinct_key": "cross-sectional-size-momentum"
+  }
+]

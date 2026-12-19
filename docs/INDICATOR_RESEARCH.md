@@ -1,5 +1,7 @@
 # Indicator research: RSI, baseline TA and ICT/SMC
 
+> Historical design notes. The engineering rubric and synthetic redundancy screen below are superseded for research prioritization by the [production research protocol](research/PRODUCTION_PROTOCOL.md); neither is an edge ranking. The 116 local rules are an unranked feature/trigger library.
+
 Status: **candidate hypotheses**, not profitable signals or audited strategy rules.
 
 ## Evidence hierarchy

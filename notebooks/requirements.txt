@@ -3,3 +3,6 @@ pandas>=2.2,<3
 pyarrow>=17,<27
 optuna>=4,<5
 ipykernel>=6,<8
+
+arch>=7,<9
+scipy>=1.11,<2

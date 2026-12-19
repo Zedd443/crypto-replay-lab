@@ -26,12 +26,20 @@ def load_funding(root, pair, start, end):
         f=Path(root)/pair/(month+'.csv')
         try:
             rows=[]
-            with f.open(encoding='utf-8-sig',newline='') as stream:
-                for r in csv.DictReader(stream):
-                    t=int(r['calc_time'])//60000*60000
-                    rate=float(r['last_funding_rate']); interval=float(r['funding_interval_hours'])*3600000
-                    if not lo<=t<hi or not -1<rate<1 or not 3600000<=interval<=86400000: raise ValueError('Invalid funding row')
-                    rows.append((t,rate,interval))
+            if f.exists():
+                with f.open(encoding='utf-8-sig',newline='') as stream:
+                    records=list(csv.DictReader(stream))
+            else:
+                import pyarrow.parquet as pq
+                from datetime import datetime
+                table=pq.read_table(f.with_suffix('.parquet'),columns=['event_time','funding_rate','funding_interval_hours'])
+                records=[{'calc_time':int(r['event_time'].timestamp()*1000) if isinstance(r['event_time'],datetime) else int(r['event_time']),
+                          'last_funding_rate':r['funding_rate'],'funding_interval_hours':r['funding_interval_hours']} for r in table.to_pylist()]
+            for r in records:
+                t=int(r['calc_time'])//60000*60000
+                rate=float(r['last_funding_rate']); interval=float(r['funding_interval_hours'])*3600000
+                if not lo<=t<hi or not -1<rate<1 or not 3600000<=interval<=86400000: raise ValueError('Invalid funding row')
+                rows.append((t,rate,interval))
             rows.sort()
             if not rows or rows[0][0]-lo>rows[0][2] or hi-rows[-1][0]>rows[-1][2] or any(b[0]<=a[0] or b[0]-a[0]>max(a[2],b[2]) for a,b in zip(rows,rows[1:])):
                 raise ValueError('Incomplete funding month')

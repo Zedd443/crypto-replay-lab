@@ -24,7 +24,7 @@ export function prepareBacktest(candles,markerEvents){
   return options=>simulate(closedCandles,events,options);
 }
 function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
-  stopPct=0,targetPct=0,side='both',split=.7,exitMode,span,metricsOnly=false,funding=[]}={}){
+  stopPct=0,targetPct=0,side='both',split=.7,exitMode,span,metricsOnly=false,funding=[],entryMask=null,eligibleDays=null,strictGaps=false,trackDaily=false}={}){
   const fee=Number(feePct)/100,slip=Number(slippagePct)/100;
   const amount=Math.max(1,Math.floor(Number(holding)||1));
   const exitModel=exitMode||(stopPct>0&&targetPct>0?'tp-sl':'time');
@@ -52,6 +52,10 @@ function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
     }
   };
   let position=null,pending=0,skipped=0,gaps=0;
+  const daily={}, exposure={};
+  const dayOf=t=>Math.floor(t/86400000)*86400000;
+  const eligible=t=>eligibleDays===null||eligibleDays.has(dayOf(t));
+  const mayEnter=t=>entryMask===null||entryMask.has(t/1000);
   const qualifies=d=>d&&(side==='both'||side===(d>0?'long':'short'));
   const width=span||closedCandles[1]?.time-closedCandles[0]?.time;
   function settle(i,raw,reason,atOpen=false,ambiguous=false){
@@ -73,14 +77,17 @@ function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
   for(let i=1;i<closedCandles.length;i++){
     const bar=closedCandles[i],previous=closedCandles[i-1];
     const dir=events.get(previous.time/1000);
+    try {
     if(bar.time-previous.time!==width){
+      if(strictGaps&&position)throw Error('Missing price while holding: '+bar.time);
       if(position||qualifies(dir))gaps++;
       if(position){dropped++;mark(equity*(1+netAt(position,previous.close)/100))}
       position=null;accrue(null,bar.time);continue;
     }
     accrue(position,bar.time);
+    if(position&&!eligible(bar.time))settle(i,bar.open,'universe-exit',true);
     if(position&&exitModel==='opposite'&&dir===-position.dir)settle(i,bar.open,'opposite',true);
-    if(qualifies(dir)){
+    if(qualifies(dir)&&eligible(bar.time)&&mayEnter(previous.time)){
       if(position)skipped++;
       else if(bar.open>0){
         const entry=bar.open*(1+dir*slip);
@@ -89,6 +96,7 @@ function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
     }
     if(!position)continue;
     const p=position;
+    if(trackDaily){const day=dayOf(bar.time);const e=exposure[day]||[0,0];e[p.dir>0?0:1]++;exposure[day]=e}
     if(brackets){
       const long=p.dir>0;
       if(long?bar.open<=p.stop:bar.open>=p.stop){settle(i,bar.open,'gap-stop',true);continue}
@@ -108,6 +116,9 @@ function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
     accrue(p,bar.time+width,false);
     if(timed&&i-p.entryIndex+1>=amount)settle(i,bar.close,'holding');
     else mark(equity*(1+netAt(p,bar.close)/100));
+    } finally {
+      if(trackDaily)daily[dayOf(bar.time)]=equity*Math.max(0,1+(position?netAt(position,bar.close):0)/100);
+    }
   }
   const last=events.get(closedCandles.at(-1)?.time/1000);
   pending=Number(!!position||!!qualifies(last));
@@ -117,7 +128,7 @@ function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
   const markedEquity=equity*Math.max(0,1+endNetPct/100);
   const equityMetrics={endNetPct,totalMarkedPct,equityReturnPct:100*(markedEquity-1),equityDDPct:equityDD,
     adverseDDPct:equityAdverseDD,worstMAEPct:worstMAE,droppedPositions:dropped,fundingPct:trades.reduce((a,t)=>a+t.fundingPct,0)+(position?.fundingPct||0)};
-  if(metricsOnly)return {trades,open:position,gaps,...equityMetrics};
+  if(metricsOnly)return {trades,open:position,gaps,...equityMetrics,...(trackDaily?{daily,exposure}: {})};
   const summarize=list=>{
     const wins=list.filter(t=>t.netPct>0),losses=list.filter(t=>t.netPct<0);
     const returns=list.map(t=>t.netPct),sum=returns.reduce((a,b)=>a+b,0);

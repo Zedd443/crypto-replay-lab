@@ -133,26 +133,25 @@ def reports(root,results,catalog,universe,trade_min):
     pd.DataFrame(failed,columns=['pair','id','error']).to_csv(root/'failed_configs.csv',index=False)
     if not rows:return None
     df=pd.DataFrame(rows);df.to_csv(root/'results_by_pair.csv',index=False)
-    # Same available coins for all configurations; no hiding a failure by dropping it.
+    # Same completed coverage for all configurations. Insolvent/invalid returns remain in the denominator and are penalized; medians are for valid returns.
     expected=len(catalog['configs'])
-    valid=df[df.stress_annualized_pct.notna()]
-    common=valid.groupby('pair').id.nunique();common=common[common==expected].index
+    common=df.groupby('pair').id.nunique();common=common[common==expected].index
     ranking=[]
     for c in catalog['configs']:
-        g=valid[(valid.id==c['id']) & valid.pair.isin(common)]
+        g=df[(df.id==c['id']) & df.pair.isin(common)]
         n=len(g)
         source=catalog['sources'][c['source']]
         d={'id':c['id'],'source':source['title'],'url':source['url'],'tf':c['tf'],'holding':c['execution']['holding'],
            'side':c['execution']['side'],'exit':c['execution']['exitMode'],'parent':c['parent'],'pairs':n,
-           'full_funding_pairs':int(g.funding_complete.sum()),'cost_positive_pairs':int(g.cost_screen.sum()),
+           'valid_return_pairs':int(g.stress_annualized_pct.notna().sum()),'invalid_return_pairs':int(g.stress_annualized_pct.isna().sum()),'full_funding_pairs':int(g.funding_complete.sum()),'cost_positive_pairs':int(g.cost_screen.sum()),
            'economic_pairs':int(g.economic_eligible.sum()),'total_annual_trades':float(g.stress_annual_trades.sum()),
-           'median_stress_annualized_pct':float(g.stress_annualized_pct.median()) if n else None,
+           'median_stress_annualized_pct':float(g.stress_annualized_pct.median()) if g.stress_annualized_pct.notna().any() else None,
            'median_dd_pct':float(g.stress_dd_pct.median()) if n else None,
-           'positive_years_share':float((g.stress_years_positive/g.stress_years).mean()) if n else None}
+           'positive_years_share':float((g.stress_years_positive/g.stress_years.replace(0,np.nan)).fillna(0).mean()) if n else None}
         # Ranking is a research prioritization, not a portfolio return or confirmed edge.
         d['recommendation']='review for further testing' if n and d['economic_pairs']>n/2 and d['total_annual_trades']>=trade_min and d['positive_years_share']>=2/3 else 'diagnostic / weak or incomplete'
         ranking.append(d)
-    rank=pd.DataFrame(ranking).sort_values(['economic_pairs','cost_positive_pairs','positive_years_share','median_stress_annualized_pct'],ascending=False)
+    rank=pd.DataFrame(ranking).sort_values(['economic_pairs','cost_positive_pairs','invalid_return_pairs','positive_years_share','median_stress_annualized_pct'],ascending=[False,False,True,False,False])
     rank.to_csv(root/'ranking.csv',index=False)
     best=df.sort_values(['economic_eligible','cost_screen','stress_years_positive','stress_annualized_pct'],ascending=False).groupby('pair',sort=False).head(3)
     best.to_csv(root/'top3_by_coin.csv',index=False)

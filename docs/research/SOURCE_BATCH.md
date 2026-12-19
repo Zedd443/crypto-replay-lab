@@ -9,7 +9,7 @@ The default uses the dated top-50 USD-M perpetual snapshot (market cap >USD100M,
 S0 fee 0.05%, slip 0.01% per fill; S1 both doubled; S2 fee doubled/slip tripled for 15m. Funding from local CSV/Parquet when complete, using prior hourly close as price proxy. Incomplete funding makes results diagnostic, excludes them from economic eligibility, and applies no partial funding. No hidden data substitution.
 
 Output under `data/source_research/<run hash>/`: 
-- `ranking.csv`: sort by economically eligible pair count, count profitable under stressed execution costs, years positive, then median annualized stressed return. Only common valid pair coverage is compared. This is **not** a simulated portfolio or inferred true edge.
+- `ranking.csv`: sort by economically eligible pair count, count profitable under stressed execution costs, years positive, then median annualized stressed return. Only common completed pair coverage is compared. Insolvent/invalid return cases are retained in denominators and penalized; medians use valid returns only. This is **not** a simulated portfolio or inferred true edge.
 - `results_by_pair.csv`: net compound return %, marked additive pp, fee, gross after slippage, funding, DD, trade count, win rate, average trade return, holding, Sharpe, PF and calendar-year stability, plus all cost scenarios.
 - `top3_by_coin.csv`: diagnostic per-coin candidate shortlist, not confirmation.
 - `universe.csv`, `status.csv`, `failed_configs.csv`: available/missing pairs and errors.

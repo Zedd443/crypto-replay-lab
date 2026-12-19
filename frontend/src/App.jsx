@@ -139,7 +139,7 @@ function Replay({mode}) {
             return;
           }catch { localStorage.removeItem('crl-session'); }
         }
-        const initial=data.find(d=>d.id==='raw:BTCUSDT')||data.find(d=>d.id==='synthetic-demo')||data[0];
+        const initial=data.find(d=>d.symbol==='BTCUSDT'&&d.base_ms===900000&&d.source_label?.startsWith('Monthly Parquet'))||data.find(d=>d.id==='raw:BTCUSDT')||data.find(d=>d.id==='synthetic-demo')||data[0];
         if(initial && active){
           const created=await post('/api/sessions',{dataset_id:initial.id,start:'random',strict:!initial.is_demo});
           if(!active)return;
@@ -317,9 +317,9 @@ function Replay({mode}) {
       {error&&<div className="alert" role="alert">{error}</div>}
       {showData&&<section className="panel data-panel">
         <strong>Import historical Binance USDT-M 1-minute klines</strong>
-        <p>Supports CSV/ZIP (max 30MB upload). Ensure chronological 1m data; gaps are flagged. No API key.</p>
+        <p>Local futures OHLCV Parquet: data/futures (1m), data/resampled (15m) or data/index (15m OHLCV only). Index-price files without volume are not tradable candles. CSV/ZIP imports use 1m data (max 30MB); gaps are flagged.</p>
         <div className="data-actions">
-          <label>Dataset<select value={selected} onChange={e=>setSelected(e.target.value)}>{datasets.map(d=><option key={d.id} value={d.id}>{d.symbol} · {baseTf(d.base_ms)}{d.candles!=null?' ('+d.candles.toLocaleString()+' bars)':''}{d.is_demo?' — SYNTHETIC':''}{d.gap_count?' — GAPS':''}</option>)}</select></label>
+          <label>Dataset<select value={selected} onChange={e=>setSelected(e.target.value)}>{datasets.map(d=><option key={d.id} value={d.id}>{d.symbol} · {baseTf(d.base_ms)}{d.source_label?' · '+d.source_label:''}{d.candles!=null?' ('+d.candles.toLocaleString()+' bars)':''}{d.is_demo?' — SYNTHETIC':''}{d.gap_count?' — GAPS':''}</option>)}</select></label>
           <label>Start at UTC close<input type="datetime-local" value={clock} onChange={e=>setClock(e.target.value)}/></label>
           <button disabled={busy||!clock} onClick={()=>newSession(selected,'timestamp')}>Start here</button>
           <label>Symbol<input value={symbol} onChange={e=>setSymbol(e.target.value)}/></label>
@@ -340,7 +340,7 @@ function Replay({mode}) {
               onChange={e=>newSession(e.target.value)}>
               {!session&&<option value="">Loading...</option>}
               {[...datasets].sort((a,b)=>a.symbol.localeCompare(b.symbol)).map(d=>
-                <option key={d.id} value={d.id}>{d.symbol} / {baseTf(d.base_ms)}</option>)}
+                <option key={d.id} value={d.id}>{d.symbol} / {baseTf(d.base_ms)}{d.source_label?' · '+d.source_label:''}</option>)}
             </select>}
           </div>
           <div className="tf-list">{TFS.map(t=><button className={tf===t?'active':''} key={t} disabled={busy||!session||TF_MILLISECONDS[t]%session.base_ms!==0} onClick={()=>changeTf(t)}>{t.toUpperCase()}</button>)}</div>

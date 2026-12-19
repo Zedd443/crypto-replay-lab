@@ -124,3 +124,15 @@ test('Research historical dataset and UTC dates are independent of replay',async
  await page.getByLabel('Research dataset').selectOption('replay');
  await expect(page.locator('.rule-heading')).toContainText('closed replay bars');
 });
+
+test('Research controls use readable text and explain an outdated API response',async({page})=>{
+ await page.goto('/#/research');
+ await expect(page.getByLabel('Research dataset')).toBeVisible();
+ await expect(page.getByLabel('Research dataset')).toHaveCSS('font-size','16px');
+ await page.route('**/api/research/history?**',r=>r.fulfill({status:404,contentType:'text/html',body:'<!doctype html><html>Not found</html>'}));
+ await page.getByLabel('Research dataset').selectOption('synthetic-demo');
+ await expect(page.getByRole('alert')).toContainText('Restart the Flask backend');
+ await page.setViewportSize({width:390,height:844});
+ await expect(page.getByLabel('Research dataset')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(392);
+});

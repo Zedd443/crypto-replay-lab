@@ -18,14 +18,21 @@ from .engine import MINUTE_MS, TF_MS, THREE_DAYS_MS, bucket_start, aggregate, sy
 from . import binance_source, brackets, orders, parquet_source, assessment
 
 DEFAULT_RAW = Path(__file__).resolve().parent.parent / "raw"
+DEFAULT_INDEX = Path(__file__).resolve().parent.parent / "data" / "index"
+DEFAULT_FUTURES = DEFAULT_INDEX.parent / "futures"
+DEFAULT_RESAMPLED = DEFAULT_INDEX.parent / "resampled"
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "replay.sqlite3"
 MAX_UPLOAD = 30 * 1024 * 1024
 MAX_UNCOMPRESSED = 70 * 1024 * 1024
 
 
 def create_app(database_path: str | Path | None = None, seed: bool = True,
-               raw_dir: Path = DEFAULT_RAW) -> Flask:
+               raw_dir: Path = DEFAULT_RAW, index_dir: Path | None = None,
+               futures_dir: Path | None = None, resampled_dir: Path | None = None) -> Flask:
     app = Flask(__name__)
+    index_dir = index_dir if index_dir is not None else Path(os.environ.get("CRL_INDEX_DIR", DEFAULT_INDEX))
+    futures_dir = futures_dir if futures_dir is not None else Path(os.environ.get("CRL_FUTURES_DIR", DEFAULT_FUTURES))
+    resampled_dir = resampled_dir if resampled_dir is not None else Path(os.environ.get("CRL_RESAMPLED_DIR", DEFAULT_RESAMPLED))
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
     app.config["DB_PATH"] = str(database_path or os.environ.get("CRL_DB_PATH") or DEFAULT_DB)
 
@@ -143,23 +150,37 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             GROUP BY d.id ORDER BY d.is_demo ASC,d.created_at DESC
         """).fetchall()
         stored = {row["id"]: dict(row) for row in rows}
-        local = parquet_source.discover(raw_dir)
-        for dataset_id in local:
-            stored.setdefault(dataset_id, {"id":dataset_id,"symbol":dataset_id[4:],
-                                           "is_demo":0,"base_ms":parquet_source.BASE_MS})
+        local = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir)
+        for dataset_id, source in local.items():
+            stored.setdefault(dataset_id, {"id":dataset_id,"symbol":source.symbol,
+                                           "is_demo":0,"base_ms":source.base_ms})
+        for dataset_id, row in stored.items():
+            if dataset_id.startswith(("index:", "futures:", "resampled:")):
+                kind = dataset_id.split(":",1)[0]
+                row["source_label"] = ("Monthly Parquet · " if dataset_id in local else "Previous monthly snapshot · ") + kind
+                if dataset_id not in local and row.get("last_ms") is not None:
+                    row["source_label"] += " · through " + datetime.fromtimestamp(row["last_ms"]/1000,timezone.utc).date().isoformat()
+            elif dataset_id.startswith("raw:"):
+                row["source_label"] = "Local Parquet"
         return jsonify(list(stored.values()))
 
-    def load_local_dataset(dataset_id, path):
-        rows, gaps = parquet_source.read_candles(path)
+    def load_local_dataset(dataset_id, source):
         with db() as conn:
             inserted = conn.execute(
                 "INSERT OR IGNORE INTO datasets(id,symbol,is_demo,gap_count,created_at,base_ms) VALUES (?,?,?,?,?,?)",
-                (dataset_id,dataset_id[4:],0,gaps,datetime.now(timezone.utc).isoformat(),parquet_source.BASE_MS),
+                (dataset_id,source.symbol,0,0,datetime.now(timezone.utc).isoformat(),source.base_ms),
             )
             if inserted.rowcount:
-                conn.executemany("INSERT INTO candles VALUES (?,?,?,?,?,?,?,?)",
-                    ((dataset_id,i,r["ts"],r["open"],r["high"],r["low"],r["close"],r["volume"])
-                     for i,r in enumerate(rows)))
+                count = gaps = 0
+                for rows, month_gaps in parquet_source.batches(source):
+                    conn.executemany("INSERT INTO candles VALUES (?,?,?,?,?,?,?,?)",
+                        ((dataset_id,count+i,r["ts"],r["open"],r["high"],r["low"],r["close"],r["volume"])
+                         for i,r in enumerate(rows)))
+                    count += len(rows)
+                    gaps += month_gaps
+                if count < 2:
+                    raise ValueError("at least 2 candles required")
+                conn.execute("UPDATE datasets SET gap_count=? WHERE id=?", (gaps,dataset_id))
 
     @app.get("/api/research/history")
     def research_history():
@@ -167,12 +188,12 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         dataset_id = request.args.get("dataset_id", "")
         dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
         if dataset is None:
-            path = parquet_source.discover(raw_dir).get(dataset_id)
+            path = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir).get(dataset_id)
             if path is None:
                 return jsonify({"error": "Dataset not found. Import data first."}), 404
             try:
                 load_local_dataset(dataset_id, path)
-            except (OSError, ValueError, TypeError, KeyError) as err:
+            except (OSError, ValueError, TypeError, KeyError, NotImplementedError) as err:
                 return jsonify({"error": f"Unable to read local Parquet: {err}"}), 400
             dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
         base = dataset["base_ms"]
@@ -308,12 +329,12 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             return jsonify({"error":"invalid dataset ID"}),400
         dataset = db().execute("SELECT base_ms FROM datasets WHERE id=?", (dataset_id,)).fetchone()
         if dataset is None:
-            path = parquet_source.discover(raw_dir).get(dataset_id)
+            path = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir).get(dataset_id)
             if path is None:
                 return jsonify({"error":"dataset not found"}),404
             try:
                 load_local_dataset(dataset_id, path)
-            except (OSError, ValueError, TypeError, KeyError) as err:
+            except (OSError, ValueError, TypeError, KeyError, NotImplementedError) as err:
                 return jsonify({"error":f"Unable to read local Parquet: {err}"}),400
             dataset = db().execute("SELECT base_ms FROM datasets WHERE id=?", (dataset_id,)).fetchone()
         count = db().execute("SELECT COUNT(*) AS n FROM candles WHERE dataset_id=?", (dataset_id,)).fetchone()["n"]

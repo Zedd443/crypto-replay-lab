@@ -9,7 +9,7 @@ export function palette(){
  const full=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
  const grid=light?'#e2e7ee':'#1a2230';
  return {series:{upColor:up,wickUpColor:up,downColor:down,wickDownColor:down,borderVisible:false},
-   chart:{layout:{background:{color:light?'#ffffff':'#0d111a'},textColor:light?'#354357':'#a0adbf'},
+   chart:{layout:{fontSize:14,background:{color:light?'#ffffff':'#0d111a'},textColor:light?'#354357':'#a0adbf'},
     grid:{vertLines:{color:grid},horzLines:{color:grid}},
     localization:{timeFormatter:t=>full.format(t*1000)+' '+zone},
     timeScale:{timeVisible:true,secondsVisible:false,tickMarkFormatter:(t,type)=>type>=3?axis.format(t*1000):null}}};

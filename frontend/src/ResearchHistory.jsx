@@ -7,6 +7,9 @@ const time=ms=>new Date(ms).toISOString().slice(0,16).replace('T',' ');
 const base=ms=>Object.keys(TF_MILLISECONDS).find(k=>TF_MILLISECONDS[k]===ms)||ms/60000+'m';
 async function get(params,signal){
  const r=await fetch('/api/research/history?'+new URLSearchParams(params),{signal});
+ if(!r.headers.get('content-type')?.includes('application/json')){
+   throw Error('Research API returned '+r.status+' instead of JSON. Restart the Flask backend after git pull, then reload the page. If this persists, check the backend terminal.');
+ }
  const data=await r.json();
  if(!r.ok)throw Error(data.error||'History unavailable');
  return data;
@@ -45,7 +48,7 @@ export default function ResearchHistory({datasets,session,candles,timeframe,isDe
    <div className="research-history" aria-label="Research data selection">
      <label>Research dataset<select aria-label="Research dataset" value={source} onChange={e=>select(e.target.value)}>
        <option value="replay">Replay window · {blind?'Hidden asset':current?.symbol||'Current session'}</option>
-       {!blind&&[...datasets].sort((a,b)=>a.symbol.localeCompare(b.symbol)).map(d=><option key={d.id} value={d.id}>{d.symbol} · {base(d.base_ms)} · {d.is_demo?'SYNTHETIC':d.id.startsWith('raw:')?'Local Parquet':d.candles?.toLocaleString()+' bars'}</option>)}
+       {!blind&&[...datasets].sort((a,b)=>a.symbol.localeCompare(b.symbol)||Number(Boolean(b.source_label?.startsWith('Monthly Parquet')))-Number(Boolean(a.source_label?.startsWith('Monthly Parquet')))).map(d=><option key={d.id} value={d.id}>{d.symbol} · {base(d.base_ms)} · {d.is_demo?'SYNTHETIC':d.source_label||(d.id.startsWith('raw:')?'Local Parquet':d.candles?.toLocaleString()+' bars')}</option>)}
      </select></label>
      {historical&&<><label>Research timeframe<select aria-label="Research timeframe" value={tf} onChange={e=>setTf(e.target.value)}>
        {Object.keys(TF_MILLISECONDS).sort((a,b)=>TF_MILLISECONDS[a]-TF_MILLISECONDS[b]).filter(t=>meta&&TF_MILLISECONDS[t]%meta.base_ms===0).map(t=><option key={t}>{t}</option>)}

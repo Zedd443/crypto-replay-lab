@@ -27,3 +27,8 @@ The notebook enforces contiguous complete months and prints each coin's actual d
 The two Freqtrade template adaptations are implementation evidence only. This experiment does not count an arbitrary GitHub README, an inaccessible strategy source, or two posts from the same author as two independent positive replications. The catalog is a first batch, not an exhaustive review of TradingView, Reddit, papers, or Freqtrade.
 
 Grid/Optuna includes TP/SL/time-limit choices for the two community breakout rules. Since slippage changes stops and targets, stress tests rerun their executions using doubled costs. For trades without price brackets, repricing the same fills is equivalent. All source presets and optimized candidates export to Research including stop and target.
+
+
+## Research integrity revision
+
+See [Research audit](RESEARCH_AUDIT.md). The previous descriptions of excluded funding, open trades and closed-only drawdown describe the earlier engine. The revised engine retains legacy closed metrics for comparison and adds marked P&L, equity risk and available funding. The 2026 sample has been inspected repeatedly. Fixed-source comparisons are adaptation experiments, not independent source replications; the original Freqtrade ROI schedule, community multi-slot execution and minute-resolution exits are not yet part of the shared chart engine.

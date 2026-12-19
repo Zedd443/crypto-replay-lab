@@ -233,16 +233,28 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             return jsonify({"error": "Choose a valid UTC date range and supported timeframe."}), 400
         if (end-start+span-1)//span > 100000:
             return jsonify({"error": "More than 100,000 bars requested. Use a higher timeframe or shorter date range."}), 400
+        warmup = request.args.get("warmup", default=0, type=int)
+        if not 0 <= warmup <= 2000:
+            return jsonify({"error":"Warmup must be 0–2000 bars"}), 400
+        cutoff = os.environ.get("CRL_HOLDOUT_START")
+        if cutoff and end > int(datetime.fromisoformat(cutoff).replace(tzinfo=timezone.utc).timestamp()*1000):
+            return jsonify({"error":"Requested dates cross the configured sealed Research holdout."}), 400
+        read_start = max(meta["first_ms"],start-warmup*span)
+        funding = {}
+        if direct and request.args.get("funding") == "1":
+            from .funding import load_funding
+            rates, status = load_funding(os.environ.get("CRL_FUNDING_DIR") or Path(futures_dir).parent/"funding",direct.symbol,start,end)
+            funding = {"funding":rates,"funding_status":status}
         offset = THREE_DAYS_MS if tf == "1w" else 0
         first_bucket = ((start+offset+span-1)//span)*span-offset
         expected = max(0,(end-first_bucket)//span)
         if direct:
             try:
-                result = parquet_source.research_bars(direct, parts, tf, start, end)
+                result = parquet_source.research_bars(direct, parts, tf, read_start, end)
             except (OSError, ValueError, TypeError, KeyError, NotImplementedError) as err:
                 return jsonify({"error":f"Unable to read futures Parquet: {err}"}), 400
             return jsonify({**meta, "timeframe":tf, "start":start, "end":end,
-                            "expected":expected, "missing":expected-len(result), "candles":result})
+                            "expected":expected, "missing":expected-sum(c["time"]>=start for c in result), "candles":[c for c in result if c["time"]>=start], "warmup":[c for c in result if c["time"]+span<=start], **funding})
         # Full, aligned candles only; a missing constituent makes a gap rather
         # than a seemingly valid OHLC bar. No fills outside requested bounds.
         bars = db().execute("""
@@ -258,11 +270,11 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             CROSS JOIN candles z ON z.dataset_id=? AND z.seq=b.hi
             WHERE n=? AND first_ts=bucket*?-? AND last_ts=first_ts+?-?
             ORDER BY bucket
-        """, (offset,span,dataset_id,start,end-base,span,offset,dataset_id,dataset_id,
+        """, (offset,span,dataset_id,read_start,end-base,span,offset,dataset_id,dataset_id,
               span//base,span,offset,span,base)).fetchall()
         result = [dict(row, complete=True) for row in bars]
         return jsonify({**meta, "timeframe": tf, "start": start, "end": end,
-                        "expected": expected, "missing": expected-len(result), "candles": result})
+                        "expected": expected, "missing": expected-sum(c["time"]>=start for c in result), "candles":[c for c in result if c["time"]>=start], "warmup":[c for c in result if c["time"]+span<=start]})
 
     @app.get("/api/archive/<symbol>/<date>")
     def archive(symbol,date):

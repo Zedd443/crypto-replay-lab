@@ -55,7 +55,7 @@ Pick a study and read the BUY and SELL conditions beside its method link. For ex
 
 [Backtest example](docs/screens/strategy.png) · [Chart markers](docs/screens/arrows.png) · [Default rules and references](docs/SIGNAL_RULES.csv)
 
-Markers record decisions at candle close. The simulation enters at the next open and holds one position at a time. By default the opposite signal closes it at the next open and can reverse it if direction permits. Select a timed exit for a fixed holding period. On 15m, one bar runs from entry open to that candle's close, four bars span one hour. With a stop or target the trade may finish earlier. A remaining open position is excluded from results.
+Markers record decisions at candle close. The simulation enters at the next open and holds one position at a time. By default the opposite signal closes it at the next open and can reverse it if direction permits. Select a timed exit for a fixed holding period. On 15m, one bar runs from entry open to that candle's close, four bars span one hour. With a stop or target the trade may finish earlier. A remaining open position is excluded from closed-trade statistics but included in marked return and 1× equity diagnostics.
 
 Avg net is the mean return of closed trades after costs. A fee of 0.05% applies separately to entry and exit. Net sum adds equally sized trade returns in percentage points without compounding. Maximum drawdown tracks the largest decline from a prior peak of that cumulative series at trade closes. Expand the trade history to audit fills and the metric guide for examples. Standard Trade analytics uses gross USDT and advanced paper journals use net USDT per exit.
 
@@ -97,3 +97,16 @@ Research's Apply rule to charts also persists direction, exit mode, holding, cos
 Research can import `research_presets.json` from an optimizer result folder. Select a candidate and press Load history. It fills the pair, timeframe, UTC dates, period, direction, exit and costs, then checks closed trade count, additive net and net at twice the costs against the notebook. A mismatch, changed setting, incomplete date range or absent local market is shown in the same Signal backtest menu. The import is local to the browser session.
 
 The default optimizer now explores ten externally sourced strategies. See [source evidence and rule differences](docs/EDGE_EVIDENCE.md). Set AUDIT_116=True only if you also want the original rules audited. The default grid searches 5m through 1d, and Optuna uses training data only.
+
+
+### Research integrity and funding
+
+The existing Research menu includes 800 preceding warm-up bars (excluded from trades), marked open P&L, unlevered compounded equity, candle-close equity drawdown, adverse OHLC drawdown estimate, MAE, stop-based R and a month-matched random-decision baseline. Read [Research audit](docs/RESEARCH_AUDIT.md) for assumptions and the BTC comparison. Legacy imported presets keep their original zero warm-up and no funding.
+
+Optional online preparation (does not redownload OHLCV or existing funding files):
+
+```powershell
+python -m backend.funding --start 2023-01 --end 2026-12
+```
+
+Funding files are separate from 1m data: `data/funding/<PAIR>/YYYY-MM.csv`. The notebook and Research use local rates, with prior closed timeframe price as a mark-price proxy; missing coverage is flagged. No liquidation simulation. The cost-first optimizer screens positive **marked** return after double fee/slippage and both additive and equity drawdown limits. Funding itself is not doubled. Output separates economic screening from the conservative statistical screen; logged N includes both simulations per attempted variant (including retries). CSCV is a fixed-grid diagnostic, not independent validation. For the already inspected 2026 sample, results stay exploratory. Configure a genuinely unseen six-month final period via `SEALED_HOLDOUT_START`; use the same cutoff in `CRL_HOLDOUT_START` when launching the backend. These are local workflow guards, not a security boundary. Optional numerical audit: install TA-Lib, run `python scripts/check_talib.py`.

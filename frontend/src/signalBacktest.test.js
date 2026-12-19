@@ -44,3 +44,13 @@ test('drawdown counts net costs in exit order, regardless of marker order',()=>{
  // By exit time the net results are -1.0995, +0.8995, -1.0995 pp.
  assert.ok(Math.abs(summary.maxDrawdown-1.2995)<1e-8);
 });
+
+test('open profit is marked, adverse excursion counts even before close, funding charges longs',()=>{
+ const candles=[c(60000,100,101,99,100),c(120000,100,101,80,95),c(180000,95,101,90,98)];
+ const r=backtestSignal(candles,[{time:60,position:'belowBar'}],{holding:5,feePct:0,slippagePct:0,funding:[{time:180000,rate:.01,price:100}]});
+ assert.equal(r.trades.length,0);
+ assert.ok(Math.abs(r.endNetPct+3)<1e-9);
+ assert.ok(Math.abs(r.worstMAEPct-20)<1e-9);
+ assert.ok(r.adverseDDPct>=19.99);
+ assert.ok(Math.abs(r.equityReturnPct+3)<1e-9);
+});

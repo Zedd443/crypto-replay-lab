@@ -74,7 +74,7 @@ export default function ResearchHistory({datasets,session,candles,timeframe,isDe
    request.current?.abort();
    const c=new AbortController();request.current=c;setBusy(true);setData(null);setError('');
    try{
-     const d=await get({dataset_id:source,tf,start:Date.parse(start),end:Date.parse(end)+day},c.signal);
+     const d=await get({dataset_id:source,tf,start:Date.parse(start),end:Date.parse(end)+day,warmup:preset?(preset.warmup??0):800,funding:preset?(preset.funding?1:0):1},c.signal);
      if(!c.signal.aborted)setData(d);
    }catch(e){if(!c.signal.aborted)setError(e.message)}
    finally{if(!c.signal.aborted)setBusy(false)}
@@ -121,7 +121,7 @@ export default function ResearchHistory({datasets,session,candles,timeframe,isDe
      {data.missing>0&&<p role="alert" className="alert">Incomplete coverage: {data.missing.toLocaleString()} missing candles ({(100*data.candles.length/data.expected).toFixed(1)}% available). Metrics below use only available candles and are not comparable to a complete-period backtest.</p>}
      {!data.candles.length&&<p>No complete candles in the selected range. Check the imported dataset.</p>}</>:
      <p className="pattern-empty">{busy?'Loading dataset…':'Select dates and load history. Missing market? Import its historical data from Data.'}</p>):null}
-   <SignalLab key={preset?.index??'manual'} preset={preset} incomplete={!!data?.missing} candles={historical?(matching?data.candles:[]):candles} timeframe={historical?tf:timeframe}
+   <SignalLab key={preset?.index??'manual'} preset={preset} warmup={matching?data.warmup:[]} fundingEvents={matching?data.funding:[]} fundingStatus={matching?data.funding_status:null} incomplete={!!data?.missing} candles={historical?(matching?data.candles:[]):candles} timeframe={historical?tf:timeframe}
      isDemo={historical?Boolean(data?.is_demo):isDemo} historySymbol={historical?data?.symbol:undefined}
      ready={!historical||Boolean(matching&&data.candles.length)}/>
  </>;

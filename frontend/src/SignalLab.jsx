@@ -2,6 +2,7 @@ import React,{useMemo,useState,useEffect} from 'react';
 import MetricGuide from './MetricGuide.jsx';
 import SignalPreview,{Curves} from './SignalPreview.jsx';
 import Evaluation from './Evaluation.jsx';
+import {matchedNull,blockInterval,fundingWithPrices} from './researchDiagnostics.js';
 import {duration} from './holding.js';
 import {TF_MILLISECONDS} from './ghostScenario.js';
 import {HOLDING_PERIODS,prepareBacktest} from './signalBacktest.js';
@@ -25,14 +26,14 @@ function Summary({result}){
        <td>{s.count?fmt(s.totalNetPct):'—'}</td><td>{fmt(s.profitFactor)}</td><td>{s.count?fmt(s.maxDrawdown):'—'}</td><td>{fmt(s.avgBars)}</td><td>{fmt(s.sharpe)}</td></tr>)}</tbody>
   </table></div>;
 }
-export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=true,preset,incomplete}){
+export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=true,preset,incomplete,warmup=[],fundingEvents=[],fundingStatus}){
   const active=useSelection();
   const initial=preset?{id:preset.indicator,parameters:preset.parameters,strategy:preset}:active;
   const [id,pick]=useState(initial?.id||'kalman');
   const [settings,edit]=useState(()=>({...DEFAULT_INDICATOR_OPTIONS,...(initial?{[initial.id]:{...DEFAULT_INDICATOR_OPTIONS[initial.id],...initial.parameters}}:{})}));
   const [exit,setExit]=useState(()=>strategyOptions(initial?.strategy).exitMode),[side,setSide]=useState(()=>strategyOptions(initial?.strategy).side);
   const [inputs,setInputs]=useState(()=>strategyOptions(initial?.strategy));
-  const [raw,toggle]=useState(false);
+  const [raw,toggle]=useState(false),[nullOpen,setNullOpen]=useState(false);
   useEffect(()=>{
     if(active&&!preset){pick(active.id);edit(prev=>({...prev,[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}));const s=strategyOptions(active.strategy);setInputs(s);setExit(s.exitMode);setSide(s.side)}
   },[active,preset]);
@@ -59,18 +60,23 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
       onChange={e=>change({...source,[key]:e.target.value})}/>
   </label>;
   const bars=useMemo(()=>candles.filter(c=>c.complete),[candles]);
+  const history=useMemo(()=>[...warmup.filter(c=>c.complete&&c.time<(bars[0]?.time??Infinity)),...bars],[warmup,bars]);
   const {events,overlay}=useMemo(()=>{
     if(!valid||!ready)return {events:[]};
-    const output=calculateIndicator(id,bars,params);
-    return {events:signalsFor(id,bars,params,span,output),
-      overlay:INDICATORS.find(row=>row[0]===id)[2]==='overlay'?output.series[0].points:undefined};
-  },[id,bars,params,span,valid,ready]);
-  const options={...inputs,exitMode:exit,side,span,split:inputs.split/100};
+    const output=calculateIndicator(id,history,params);
+    return {events:signalsFor(id,history,params,span,output).filter(e=>e.time*1000>=bars[0]?.time),
+      overlay:INDICATORS.find(row=>row[0]===id)[2]==='overlay'?output.series[0].points.filter(p=>p.time*1000>=bars[0]?.time):undefined};
+  },[id,bars,history,params,span,valid,ready]);
+  const funding=useMemo(()=>fundingWithPrices(fundingEvents,history,span),[fundingEvents,history,span]);
+  const options={...inputs,exitMode:exit,side,span,split:inputs.split/100,funding};
   const splitIndex=Math.floor(bars.length*options.split);
   const invalidFields=[...fields.filter(f=>!allowed(inputs,f)),...definitions.filter(f=>!allowed(params,f))];
   const simulate=useMemo(()=>prepareBacktest(bars,events),[bars,events]);
   const result=simulate(options);
   const s=result.summary;
+  const interval=useMemo(()=>nullOpen?blockInterval(result.trades.map(t=>bracket?t.netR:t.netPct)):null,[result.trades,bracket,nullOpen]);
+  const nullResult=useMemo(()=>nullOpen&&valid&&ready?matchedNull(bars,events,options):null,[nullOpen,bars,events,inputs,side,exit,span,valid,ready,funding]);
+
   const same=valid&&preset&&historySymbol===preset.pair&&timeframe===preset.tf&&(params.trigger||'price')==='price'&&id===preset.indicator&&exit===preset.exitMode&&side===preset.side&&
     (!timed||+inputs.holding===preset.holding)&&(!bracket||(+inputs.stopPct===preset.stopPct&&+inputs.targetPct===preset.targetPct))&&+inputs.feePct===preset.feePct&&+inputs.slippagePct===preset.slippagePct&&
     definitions.every(([k,,v])=>+(params[k]??v)===(preset.parameters[k]??v));
@@ -129,8 +135,8 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
         {' '}{exit==='opposite'?'Exit at the open after an opposite signal. Reverse only when the selected direction allows it.':
         timed?inputs.holding+' × '+timeframe+' = '+duration(+inputs.holding,timeframe)+(bracket?' maximum. TP or SL may exit earlier.':' from entry open through the final close.'):'No bar limit. Only a stop or target closes a trade.'}
         {bracket?' If both levels are reached within one candle, the stop wins unless the opening price already triggered an exit.':''}
-        {' '}Indicator periods count historical bars. Fees apply to both fills. Funding and liquidation are excluded.</p>
-      <p className="signal-context">{bars.length?('Full sample · '+when(bars[0].time)+' → '+when(bars.at(-1).time+span)+' UTC (end exclusive). '):''}Avg net / trade = sum of realized net returns after fees and slippage ÷ closed trades. Open positions are excluded.</p>
+        {' '}Indicator periods count historical bars. Fees apply to both fills. Funding is included only when local rate data are available. Liquidation is excluded.</p>
+      <p className="signal-context">{bars.length?('Full sample · '+when(bars[0].time)+' → '+when(bars.at(-1).time+span)+' UTC (end exclusive). '):''}Avg net / trade = sum of realized net returns after fees, slippage and available funding ÷ closed trades. Open positions are excluded.</p>
       <div className="signal-stat-row">
         {[['Closed trades',s.count],['Win rate',pct(s.winRate)],['Avg net / trade',pct(s.avgReturn)],['Net sum',s.count?fmt(s.totalNetPct,' pp'):'—'],
           ['Profit factor',fmt(s.profitFactor)],['Max drawdown',s.count?fmt(s.maxDrawdown,' pp'):'—']].map(([label,value])=>
@@ -161,6 +167,12 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
             <td>{r.oos.count}</td><td>{pct(r.oos.expectancy)}</td>
           </tr>)}</tbody></table></div></>}
     </>}
+    {valid&&<details className="metric-guide" onToggle={e=>setNullOpen(e.currentTarget.open)}><summary>Risk, open P&amp;L and random-entry baseline</summary>
+      <p>Marked net (pp) {fmt(result.totalMarkedPct)} · Open net (pp) {fmt(result.endNetPct)} · 1× compounded equity {pct(result.equityReturnPct)} · Equity drawdown at closes {pct(result.equityDDPct)} · Adverse OHLC drawdown estimate {pct(result.adverseDDPct)} · Worst MAE {pct(result.worstMAEPct)}.</p>
+      <p>{bracket?'Avg net R (net divided by initial stop distance) '+fmt(s.avgNetR):'No initial fixed stop: R is undefined. Avg net % '+fmt(s.avgReturn)} · 95% circular-block interval {interval?interval.map(v=>fmt(v)).join(' to '):'insufficient trades'}. Descriptive after selection.</p>
+      <p>{fundingStatus?.complete?'Funding included using the last available closed TF price as a mark proxy.':'Funding history absent/incomplete; reported costs may omit funding.'} Funding cost {fmt(result.fundingPct,' pp')}. No liquidation model. Warm-up {warmup.length} preceding bars.</p>
+      {nullResult&&<p>Random entry ({nullResult.trials} repetitions, same month, signal directions and exit/cost settings; trade counts may differ): median {fmt(nullResult.median,' pp')} · 5–95% range {fmt(nullResult.low)} to {fmt(nullResult.high)} · actual minus median {fmt(result.totalMarkedPct-nullResult.median,' pp')}. Exploratory, not corrected for repeated UI searches.</p>}
+    </details>}
     <details className="metric-guide" onToggle={e=>toggle(e.currentTarget.open)}><summary>Forward returns</summary>
       {raw&&<Evaluation {...{candles,timeframe,isDemo}}/>}
     </details>

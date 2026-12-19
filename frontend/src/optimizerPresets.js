@@ -16,6 +16,7 @@ export function parsePresets(raw){
        !['opposite','time','tp-sl'].includes(p.exitMode)||!Number.isInteger(p.holding)||p.holding<1||p.holding>200||
        !Number.isInteger(p.n)||p.n<0||![p.net_pp,p.stress_pp,p.feePct,p.slippagePct].every(Number.isFinite)||
        [p.feePct,p.slippagePct].some(x=>x<0||x>=2.5)||!p.parameters||typeof p.parameters!=='object'||Array.isArray(p.parameters))invalid();
+    if(p.warmup!==undefined&&(!Number.isInteger(p.warmup)||p.warmup<0||p.warmup>2000)||p.funding!==undefined&&typeof p.funding!=='boolean')invalid();
     if(p.exitMode==='tp-sl'&&![p.stopPct,p.targetPct].every(x=>Number.isFinite(x)&&x>=.001&&x<=99))invalid();
     const tf=Object.keys(TF_MILLISECONDS).find(k=>TF_MILLISECONDS[k]===p.minutes*60000);
     const fields=INDICATOR_SETTINGS[p.indicator]||[];

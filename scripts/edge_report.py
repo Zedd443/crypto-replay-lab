@@ -37,7 +37,7 @@ def write_reports(root, audit, bench, final, max_dd):
             start=pd.Timestamp(start).date().isoformat(),
             through=(pd.Timestamp(end)-pd.Timedelta(days=1)).date().isoformat(),
             n=int(r.n),net_pp=float(r.net_pp),stress_pp=float(r.stress_pp),
-            kind=kind,passed=bool(passed)))
+            kind=kind,passed=bool(passed),warmup=int(getattr(r,"warmup",0)),funding=hasattr(r,"funding_complete")))
     if len(final):
         for r in final.sort_values(['passed_validation','validation_stress_pp'],ascending=False).itertuples():
             export(r,'Optimizer',r.final_start,r.end_exclusive,r.passed_final)

@@ -161,3 +161,21 @@ test('Refreshing Research discovers all monthly futures coins and rejects out-of
  await expect(page.getByRole('alert')).toContainText('Selected dates exceed');
  await expect(page.getByRole('button',{name:'Load history'})).toBeDisabled();
 });
+
+test('Research accepts 30 percent in-sample and explains split without changing full-period totals',async({page})=>{
+ await page.goto('/#/research');
+ const split=page.getByLabel('In sample %',{exact:true});
+ await expect(split).toHaveValue('70');
+ const stats=page.locator('.signal-stat-row');
+ await expect(stats).toBeVisible();
+ const before=await stats.innerText();
+ await split.fill('30');
+ await expect(split).toHaveAttribute('aria-invalid','false');
+ await expect(page.getByText(/In sample 30%.*Out of sample 70%/)).toBeVisible();
+ await expect(page.getByRole('table',{name:'Performance breakdown'})).toBeVisible();
+ await expect.poll(()=>stats.innerText()).toBe(before);
+ await split.fill('0');
+ await expect(page.getByRole('alert')).toContainText('In sample %: 1–99');
+ await split.fill('95');
+ await expect(page.getByRole('table',{name:'Performance breakdown'})).toBeVisible();
+});

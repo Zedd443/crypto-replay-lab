@@ -40,7 +40,7 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
   const fields=[
     ...(timed?[['holding','Holding period',5,1,200]]:[]),
     ...(bracket?[['stopPct','Stop loss %',1,.001,99],['targetPct','Take profit %',2,.001,99]]:[]),
-    ['feePct','Fee % per side',.05,0,5],['slippagePct','Slippage % per fill',0,0,5],['split','In sample %',70,50,90]
+    ['feePct','Fee % per side',.05,0,5],['slippagePct','Slippage % per fill',0,0,5],['split','In sample %',70,1,99]
   ];
   const definitions=INDICATOR_SETTINGS[id]||[];
   const integer=k=>!['ratio','deviation','threshold','minGap','stopPct','targetPct','feePct','slippagePct'].includes(k);
@@ -63,6 +63,8 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
       overlay:INDICATORS.find(row=>row[0]===id)[2]==='overlay'?output.series[0].points:undefined};
   },[id,bars,params,span,valid,ready]);
   const options={...inputs,exitMode:exit,side,span,split:inputs.split/100};
+  const splitIndex=Math.floor(bars.length*options.split);
+  const invalidFields=[...fields.filter(f=>!allowed(inputs,f)),...definitions.filter(f=>!allowed(params,f))];
   const result=backtestSignal(bars,events,options);
   const s=result.summary;
   const comparisons=timed?HOLDING_PERIODS.map(holding=>backtestSignal(bars,events,{...options,holding})):[];
@@ -105,7 +107,8 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
       <p>{rule.mode==='Experimental'?'Local hypothesis. The source covers a related concept, not this combined rule.':'Local implementation of a published method. Results have not been independently replicated.'}</p>
     </div>
     <div className="signal-controls">{fields.map(input(inputs,setInputs))}</div>
-    {!valid?<p role="alert">Check the field limits. Bar counts must be whole numbers and fast EMA must be shorter than slow EMA.</p>:<>
+    {!valid?<p role="alert">{invalidFields.map(([key,label,,min,max])=>label+': '+min+'–'+max+(integer(key)?' (whole numbers)':'')).join(' · ')}{id==='macd'&&!(+params.fast<+params.slow)?' Fast EMA must be shorter than slow EMA.':''}</p>:<>
+      <p className="signal-context">In sample {inputs.split}% ({splitIndex.toLocaleString()} bars) · Out of sample {100-inputs.split}% ({(bars.length-splitIndex).toLocaleString()} bars). {splitIndex>0&&splitIndex<bars.length?'Out of sample starts '+when(bars[splitIndex].time)+' UTC. ':''}This changes the Performance breakdown, not the full-period totals or trading rules.</p>
       <p className="signal-context">BUY and SELL mark closed-bar decisions. Entry at the next open. One position at a time. The preview includes signals skipped by position and direction filters. Charts share the rule and its settings. {historySymbol?'Applying this rule does not change the chart market, timeframe or replay cursor. ':''}Live uses its own market and bars.
         {' '}{exit==='opposite'?'Exit at the open after an opposite signal. Reverse only when the selected direction allows it.':
         timed?inputs.holding+' × '+timeframe+' = '+duration(+inputs.holding,timeframe)+(bracket?' maximum. TP or SL may exit earlier.':' from entry open through the final close.'):'No bar limit. Only a stop or target closes a trade.'}

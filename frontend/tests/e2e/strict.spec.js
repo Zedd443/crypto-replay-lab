@@ -103,3 +103,24 @@ test('study decision rules and noise ratio travel between Research and Replay',a
  await expect(page.locator('.rule-description')).toContainText('20-bar high');
  expect(errors).toEqual([]);
 });
+
+test('Research historical dataset and UTC dates are independent of replay',async({page})=>{
+ await page.goto('/#/research');
+ await expect(page.getByLabel('Research dataset')).toBeVisible();
+ const sid=await page.evaluate(()=>localStorage.getItem('crl-session'));
+ const before=await (await page.request.get('/api/sessions/'+sid)).json();
+ await page.getByLabel('Research dataset').selectOption('synthetic-demo');
+ await expect(page.getByLabel('Research from UTC')).toHaveValue('2026-01-05');
+ await page.getByLabel('Research timeframe',{exact:true}).selectOption('1m');
+ await page.getByLabel('Research from UTC').fill('2026-01-05');
+ await page.getByLabel('Research through UTC').fill('2026-01-06');
+ await page.getByRole('button',{name:'Load history'}).click();
+ await expect(page.locator('.rule-heading')).toContainText('2,880 closed historical bars');
+ await expect(page.locator('.rule-heading')).toContainText('SYNTHETIC/DEMO');
+ const after=await (await page.request.get('/api/sessions/'+sid)).json();
+ expect(after).toEqual(before);
+ await page.getByLabel('Research through UTC').fill('2026-01-07');
+ await expect(page.locator('.rule-heading')).toHaveCount(0);
+ await page.getByLabel('Research dataset').selectOption('replay');
+ await expect(page.locator('.rule-heading')).toContainText('closed replay bars');
+});

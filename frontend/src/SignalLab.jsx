@@ -24,7 +24,7 @@ function Summary({result}){
        <td>{s.count?fmt(s.totalNetPct):'—'}</td><td>{fmt(s.profitFactor)}</td><td>{s.count?fmt(s.maxDrawdown):'—'}</td><td>{fmt(s.avgBars)}</td><td>{fmt(s.sharpe)}</td></tr>)}</tbody>
   </table></div>;
 }
-export default function SignalLab({candles,timeframe,isDemo}){
+export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=true}){
   const active=useSelection();
   const [id,pick]=useState(active?.id||'kalman');
   const [settings,edit]=useState(()=>({...DEFAULT_INDICATOR_OPTIONS,...(active?{[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}:{})}));
@@ -57,11 +57,11 @@ export default function SignalLab({candles,timeframe,isDemo}){
   </label>;
   const bars=useMemo(()=>candles.filter(c=>c.complete),[candles]);
   const {events,overlay}=useMemo(()=>{
-    if(!valid)return {events:[]};
+    if(!valid||!ready)return {events:[]};
     const output=calculateIndicator(id,bars,params);
     return {events:signalsFor(id,bars,params,span,output),
       overlay:INDICATORS.find(row=>row[0]===id)[2]==='overlay'?output.series[0].points:undefined};
-  },[id,bars,params,span,valid]);
+  },[id,bars,params,span,valid,ready]);
   const options={...inputs,exitMode:exit,side,span,split:inputs.split/100};
   const result=backtestSignal(bars,events,options);
   const s=result.summary;
@@ -77,9 +77,10 @@ export default function SignalLab({candles,timeframe,isDemo}){
     window.dispatchEvent(new CustomEvent('plot-signal',{detail:{id,parameters:all[id]}}));
   }
   const applied=active?.id===id&&(params.trigger||'price')===(active.parameters.trigger||'price')&&definitions.every(([key,,base])=>+(params[key]??base)===+(active.parameters[key]??base));
+  if(!ready)return null;
   return <section className="signal-lab" aria-label="Signal backtesting research">
-    <div className="rule-heading"><strong>{isDemo?'Synthetic data · ':''}{timeframe} · {bars.length} closed replay bars</strong>
-      <button disabled={!valid||applied} onClick={apply}>{applied?'On chart':'Show signals on chart'}</button>
+    <div className="rule-heading"><strong>{isDemo?'Synthetic data · ':''}{historySymbol?historySymbol+' · ':''}{timeframe} · {bars.length.toLocaleString()} closed {historySymbol?'historical':'replay'} bars</strong>
+      <button disabled={!valid||applied} onClick={apply}>{applied?'On chart':historySymbol?'Apply rule to charts':'Show signals on chart'}</button>
     </div>
     <div className="signal-controls">
       <label>Indicator<select aria-label="Backtest signal" value={id} onChange={e=>pick(e.target.value)}>
@@ -105,7 +106,7 @@ export default function SignalLab({candles,timeframe,isDemo}){
     </div>
     <div className="signal-controls">{fields.map(input(inputs,setInputs))}</div>
     {!valid?<p role="alert">Check the field limits. Bar counts must be whole numbers and fast EMA must be shorter than slow EMA.</p>:<>
-      <p className="signal-context">BUY and SELL mark closed-bar decisions. Entry at the next open. One position at a time. The preview includes signals skipped by position and direction filters. Charts share the rule and its settings. Live uses its own market and bars.
+      <p className="signal-context">BUY and SELL mark closed-bar decisions. Entry at the next open. One position at a time. The preview includes signals skipped by position and direction filters. Charts share the rule and its settings. {historySymbol?'Applying this rule does not change the chart market, timeframe or replay cursor. ':''}Live uses its own market and bars.
         {' '}{exit==='opposite'?'Exit at the open after an opposite signal. Reverse only when the selected direction allows it.':
         timed?inputs.holding+' × '+timeframe+' = '+duration(+inputs.holding,timeframe)+(bracket?' maximum. TP or SL may exit earlier.':' from entry open through the final close.'):'No bar limit. Only a stop or target closes a trade.'}
         {bracket?' If both levels are reached within one candle, the stop wins unless the opening price already triggered an exit.':''}

@@ -246,3 +246,8 @@
 .app .signal-table th{color:var(--sub);background:var(--surface);position:sticky;top:0}
 .app .signal-table td{color:var(--ink);border-color:var(--edge)}
 @media(max-width:640px){.app .signal-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.app .signal-controls:has([aria-label="Backtest signal"]) label:first-child{grid-column:1/-1}}
+.app .research-history{display:flex;flex-wrap:wrap;align-items:end;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.app .research-history label{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:12px;color:var(--sub);flex:1}
+.app .research-history label:first-child{flex:2;min-width:min(240px,100%)}
+.app .research-history input,.app .research-history select{width:100%;min-width:0}
+@media(max-width:640px){.app .research-history label:first-child{flex-basis:100%}.app .research-history label{flex-basis:42%}}

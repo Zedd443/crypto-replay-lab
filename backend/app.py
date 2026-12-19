@@ -161,6 +161,60 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
                     ((dataset_id,i,r["ts"],r["open"],r["high"],r["low"],r["close"],r["volume"])
                      for i,r in enumerate(rows)))
 
+    @app.get("/api/research/history")
+    def research_history():
+        """Explicit offline research. Never advances or modifies a replay session."""
+        dataset_id = request.args.get("dataset_id", "")
+        dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+        if dataset is None:
+            path = parquet_source.discover(raw_dir).get(dataset_id)
+            if path is None:
+                return jsonify({"error": "Dataset not found. Import data first."}), 404
+            try:
+                load_local_dataset(dataset_id, path)
+            except (OSError, ValueError, TypeError, KeyError) as err:
+                return jsonify({"error": f"Unable to read local Parquet: {err}"}), 400
+            dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+        base = dataset["base_ms"]
+        bounds = db().execute("SELECT MIN(ts), MAX(ts) FROM candles WHERE dataset_id=?", (dataset_id,)).fetchone()
+        if bounds[0] is None:
+            return jsonify({"error": "Empty dataset"}), 404
+        meta = {"dataset_id": dataset_id, "symbol": dataset["symbol"], "is_demo": bool(dataset["is_demo"]),
+                "base_ms": base, "first_ms": bounds[0], "end_ms": bounds[1]+base}
+        if not any(k in request.args for k in ("start", "end", "tf")):
+            return jsonify(meta)
+        tf = request.args.get("tf", "1h")
+        span = TF_MS.get(tf, 0)
+        start = request.args.get("start", type=int)
+        end = request.args.get("end", type=int)
+        if not span or span < base or span % base or start is None or end is None or not 0 <= start < end <= 253402300799000:
+            return jsonify({"error": "Choose a valid UTC date range and supported timeframe."}), 400
+        if (end-start+span-1)//span > 100000:
+            return jsonify({"error": "More than 100,000 bars requested. Use a higher timeframe or shorter date range."}), 400
+        offset = THREE_DAYS_MS if tf == "1w" else 0
+        # Full, aligned candles only; a missing constituent makes a gap rather
+        # than a seemingly valid OHLC bar. No fills outside requested bounds.
+        bars = db().execute("""
+            WITH buckets AS (
+                SELECT (ts+?)/? AS bucket, MIN(seq) AS lo, MAX(seq) AS hi,
+                       MAX(high) AS high, MIN(low) AS low, SUM(volume) AS volume,
+                       COUNT(*) AS n, MIN(ts) AS first_ts, MAX(ts) AS last_ts
+                FROM candles WHERE dataset_id=? AND ts>=? AND ts<=? GROUP BY bucket
+            )
+            SELECT bucket*?-? AS time, a.open,b.high,b.low,z.close,b.volume
+            FROM buckets b
+            CROSS JOIN candles a ON a.dataset_id=? AND a.seq=b.lo
+            CROSS JOIN candles z ON z.dataset_id=? AND z.seq=b.hi
+            WHERE n=? AND first_ts=bucket*?-? AND last_ts=first_ts+?-?
+            ORDER BY bucket
+        """, (offset,span,dataset_id,start,end-base,span,offset,dataset_id,dataset_id,
+              span//base,span,offset,span,base)).fetchall()
+        first_bucket = ((start+offset+span-1)//span)*span-offset
+        expected = max(0,(end-first_bucket)//span)
+        result = [dict(row, complete=True) for row in bars]
+        return jsonify({**meta, "timeframe": tf, "start": start, "end": end,
+                        "expected": expected, "missing": expected-len(result), "candles": result})
+
     @app.get("/api/archive/<symbol>/<date>")
     def archive(symbol,date):
         if not re.fullmatch(r"[A-Z0-9]{2,20}USDT",symbol) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",date):
@@ -410,7 +464,7 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
                        z.ts AS last_ts
                 FROM buckets b
                 JOIN candles a ON a.dataset_id=? AND a.seq=b.lo
-                JOIN candles z ON z.dataset_id=? AND z.seq=b.hi
+                CROSS JOIN candles z ON z.dataset_id=? AND z.seq=b.hi
                 ORDER BY bucket
             """,(offset,TF_MS[tf],dataset,first,row["cursor"],TF_MS[tf],offset,dataset,dataset)).fetchall()
             clock = visible[-1]["last_ts"] + base_ms

@@ -304,7 +304,7 @@ function Replay({mode}) {
   return <div>
     <main className="workspace">
       <section className="headline">
-        <strong>{mode==='research'?'Research Lab · '+(blind?'Hidden asset':datasets.find(d=>d.id===session?.dataset_id)?.symbol||'Loading'):session?.strict?'Strict replay':'Exploratory replay'} · {blind?'Hidden':date}</strong>
+        <strong>{mode==='research'?'Research Lab · Replay session: '+(blind?'Hidden asset':datasets.find(d=>d.id===session?.dataset_id)?.symbol||'Loading'):session?.strict?'Strict replay':'Exploratory replay'} · {blind?'Hidden':date}</strong>
         <div className="headline-actions">
           {mode==='research'&&session&&<label>Replay timeframe <select value={tf} disabled={busy} onChange={e=>changeTf(e.target.value)}>
             {TFS.filter(t=>TF_MILLISECONDS[t]%session.base_ms===0).map(t=><option key={t}>{t}</option>)}
@@ -330,7 +330,7 @@ function Replay({mode}) {
         <DataTools symbol={symbol} resume={resume} create={newSession} session={session} busy={busy}
           refresh={async id=>{await refreshDatasets();setSelected(id)}}/>
       </section>}
-      {mode==='research'&&session&&<ResearchPanel orders={orders} drawings={drawings} candles={candles} session={session}
+      {mode==='research'&&session&&<ResearchPanel datasets={datasets} blind={blind} orders={orders} drawings={drawings} candles={candles} session={session}
         timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session.dataset_id)?.is_demo)}
         selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
       {mode==='replay'&&<section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>

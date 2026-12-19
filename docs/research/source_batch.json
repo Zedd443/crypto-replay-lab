@@ -1,0 +1,433 @@
+{
+  "version": 1,
+  "status": "exploratory_source_screen",
+  "sources": {
+    "donchian": {
+      "url": "https://ssrn.com/abstract=5209907",
+      "title": "Catching Crypto Trends (Zarattini, Pagani, Barbon, 2025)",
+      "original": "Daily closing-price Donchian breakout; midpoint stop ratchets upward; nine lookbacks, equal-weight signal ensemble and volatility sizing.",
+      "deviations": "Single-horizon 1x long-only sleeve, next-open fills, Binance perps, no dynamic volatility targeting. Consensus is a separate modification, not paper replication."
+    },
+    "macd": {
+      "url": "https://quantpedia.com/how-to-design-a-simple-multi-timeframe-trend-strategy-on-bitcoin/",
+      "title": "How to Design a Simple Multi-Timeframe Trend Strategy on Bitcoin",
+      "original": "Hourly MACD crossover; daily MACD confirmation using completed daily bars; one-hour exit and price-behavior refinement.",
+      "deviations": "One- and four-hour/opposite exit diagnostic variants; next-open fills, recursive EMA, perpetual costs."
+    },
+    "season": {
+      "url": "https://quantpedia.com/the-seasonality-of-bitcoin/",
+      "title": "The Seasonality of Bitcoin",
+      "original": "Long BTC 21:00 to 23:00 UTC; alternative completed daily SMA trend gates.",
+      "deviations": "UTC hourly open through final hourly close, same rule per local USDT perp, fee/slip/funding."
+    },
+    "reversal": {
+      "url": "https://doi.org/10.1016/j.jedc.2026.105416",
+      "title": "Diagnostic expectations and cryptocurrency returns (Xue and Zhou, 2026)",
+      "original": "Negative predictability of one-hour returns for subsequent 1\u20134h returns across Binance pairs.",
+      "deviations": "Research-derived trading hypothesis, not source-reported trading system: opposite prior return, threshold sensitivity, 15m adaptation."
+    },
+    "session": {
+      "url": "https://www.mdpi.com/1911-8074/19/9/692",
+      "title": "On the Performance of Lagged Momentum and Reversal Strategies Across Daytime and Overnight Sessions",
+      "original": "Momentum/reversal of prior occurrence of same 12h session; long/short/cash. Multiple UTC boundaries examined.",
+      "deviations": "One predeclared 08/20 UTC cutoff, isolated day/night strategies, local perp execution and costs; no cutoff fitting."
+    },
+    "obv": {
+      "url": "https://doi.org/10.1016/j.iref.2024.05.003",
+      "title": "Are simple technical trading rules profitable in bitcoin markets? Deprez and Fr\u00f6mmel (2024)",
+      "original": "OBV moving-average trigger family.",
+      "deviations": "Existing local paperOBV adaptation from Appendix B.6; fixed 1h/4h slow period 100, fast 20, opposite exit; reference controls."
+    }
+  },
+  "configs": [
+    {
+      "id": "donchian_d20",
+      "source": "donchian",
+      "tf": 1440,
+      "kind": "donchian",
+      "params": {
+        "periods": [
+          20
+        ]
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": null
+    },
+    {
+      "id": "donchian_d60",
+      "source": "donchian",
+      "tf": 1440,
+      "kind": "donchian",
+      "params": {
+        "periods": [
+          60
+        ]
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": null
+    },
+    {
+      "id": "donchian_d150",
+      "source": "donchian",
+      "tf": 1440,
+      "kind": "donchian",
+      "params": {
+        "periods": [
+          150
+        ]
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": null
+    },
+    {
+      "id": "donchian_d360",
+      "source": "donchian",
+      "tf": 1440,
+      "kind": "donchian",
+      "params": {
+        "periods": [
+          360
+        ]
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": null
+    },
+    {
+      "id": "donchian_consensus",
+      "source": "donchian",
+      "tf": 1440,
+      "kind": "donchian",
+      "params": {
+        "periods": [
+          20,
+          60,
+          150
+        ]
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": "donchian_d60"
+    },
+    {
+      "id": "macd_h1_one",
+      "source": "macd",
+      "tf": 60,
+      "kind": "macd",
+      "params": {},
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "macd_h1_opposite",
+      "source": "macd",
+      "tf": 60,
+      "kind": "macd",
+      "params": {},
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": "macd_h1_one"
+    },
+    {
+      "id": "macd_daily_gate_one",
+      "source": "macd",
+      "tf": 60,
+      "kind": "macd",
+      "params": {
+        "gate": true
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "time"
+      },
+      "parent": "macd_h1_one"
+    },
+    {
+      "id": "macd_daily_gate_four",
+      "source": "macd",
+      "tf": 60,
+      "kind": "macd",
+      "params": {
+        "gate": true
+      },
+      "execution": {
+        "holding": 4,
+        "side": "long",
+        "exitMode": "time"
+      },
+      "parent": "macd_daily_gate_one"
+    },
+    {
+      "id": "macd_daily_gate_opposite",
+      "source": "macd",
+      "tf": 60,
+      "kind": "macd",
+      "params": {
+        "gate": true
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": "macd_h1_opposite"
+    },
+    {
+      "id": "season_21_23_ma0",
+      "source": "season",
+      "tf": 60,
+      "kind": "season",
+      "params": {
+        "sma": 0
+      },
+      "execution": {
+        "holding": 2,
+        "side": "long",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "season_21_23_ma20",
+      "source": "season",
+      "tf": 60,
+      "kind": "season",
+      "params": {
+        "sma": 20
+      },
+      "execution": {
+        "holding": 2,
+        "side": "long",
+        "exitMode": "time"
+      },
+      "parent": "season_21_23_ma0"
+    },
+    {
+      "id": "season_21_23_ma200",
+      "source": "season",
+      "tf": 60,
+      "kind": "season",
+      "params": {
+        "sma": 200
+      },
+      "execution": {
+        "holding": 2,
+        "side": "long",
+        "exitMode": "time"
+      },
+      "parent": "season_21_23_ma0"
+    },
+    {
+      "id": "reversal_h1_1_threshold0",
+      "source": "reversal",
+      "tf": 60,
+      "kind": "reversal",
+      "params": {
+        "thresholdPct": 0
+      },
+      "execution": {
+        "holding": 1,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "reversal_h1_4_threshold0",
+      "source": "reversal",
+      "tf": 60,
+      "kind": "reversal",
+      "params": {
+        "thresholdPct": 0
+      },
+      "execution": {
+        "holding": 4,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": "reversal_h1_1_threshold0"
+    },
+    {
+      "id": "reversal_h1_1_threshold0.3",
+      "source": "reversal",
+      "tf": 60,
+      "kind": "reversal",
+      "params": {
+        "thresholdPct": 0.3
+      },
+      "execution": {
+        "holding": 1,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": "reversal_h1_1_threshold0"
+    },
+    {
+      "id": "reversal_h1_4_threshold0.3",
+      "source": "reversal",
+      "tf": 60,
+      "kind": "reversal",
+      "params": {
+        "thresholdPct": 0.3
+      },
+      "execution": {
+        "holding": 4,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": "reversal_h1_1_threshold0"
+    },
+    {
+      "id": "reversal_m15_1",
+      "source": "reversal",
+      "tf": 15,
+      "kind": "reversal",
+      "params": {
+        "thresholdPct": 0.3
+      },
+      "execution": {
+        "holding": 1,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": "reversal_h1_1_threshold0.3"
+    },
+    {
+      "id": "reversal_m15_4",
+      "source": "reversal",
+      "tf": 15,
+      "kind": "reversal",
+      "params": {
+        "thresholdPct": 0.3
+      },
+      "execution": {
+        "holding": 4,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": "reversal_h1_1_threshold0.3"
+    },
+    {
+      "id": "session_8_momentum",
+      "source": "session",
+      "tf": 60,
+      "kind": "session",
+      "params": {
+        "hour": 8,
+        "direction": "momentum"
+      },
+      "execution": {
+        "holding": 12,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "session_8_reversal",
+      "source": "session",
+      "tf": 60,
+      "kind": "session",
+      "params": {
+        "hour": 8,
+        "direction": "reversal"
+      },
+      "execution": {
+        "holding": 12,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "session_20_momentum",
+      "source": "session",
+      "tf": 60,
+      "kind": "session",
+      "params": {
+        "hour": 20,
+        "direction": "momentum"
+      },
+      "execution": {
+        "holding": 12,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "session_20_reversal",
+      "source": "session",
+      "tf": 60,
+      "kind": "session",
+      "params": {
+        "hour": 20,
+        "direction": "reversal"
+      },
+      "execution": {
+        "holding": 12,
+        "side": "both",
+        "exitMode": "time"
+      },
+      "parent": null
+    },
+    {
+      "id": "obv_reference_60",
+      "source": "obv",
+      "tf": 60,
+      "kind": "existing",
+      "params": {
+        "rule": "paperOBV",
+        "period": 100
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": null
+    },
+    {
+      "id": "obv_reference_240",
+      "source": "obv",
+      "tf": 240,
+      "kind": "existing",
+      "params": {
+        "rule": "paperOBV",
+        "period": 100
+      },
+      "execution": {
+        "holding": 1,
+        "side": "long",
+        "exitMode": "opposite"
+      },
+      "parent": null
+    }
+  ]
+}

@@ -115,4 +115,8 @@ The default BTC fixed source-execution comparison runs separately in the noteboo
 
 ### Production research protocol (December 2026)
 
-Research process only; no strategy is approved for live capital. The existing offline notebook defaults to checking the new discovery/freeze gate before any historical run. The original optimizer is retained in explicit exploratory mode. See [protocol and limitations](docs/research/PRODUCTION_PROTOCOL.md), [source leads](docs/research/discovery_leads.jsonl), [legacy provenance](docs/research/legacy_provenance.csv) and [prior negative results](docs/research/negative_results.md). Current phase: discovery, not frozen or confirmed.
+Research process only; no strategy is approved for live capital. The existing offline notebook now defaults to the runnable external-source exploration batch; the discovery/freeze gate remains a separate production mode. The original optimizer is retained in explicit exploratory mode. See [protocol and limitations](docs/research/PRODUCTION_PROTOCOL.md), [source leads](docs/research/discovery_leads.jsonl), [legacy provenance](docs/research/legacy_provenance.csv) and [prior negative results](docs/research/negative_results.md). Current phase: discovery, not frozen or confirmed.
+
+### Run external-source research directly
+
+Open `notebooks/strategy_optimizer_offline.ipynb` and Run All (default `RESEARCH_MODE="source_batch"`). Runs 25 fixed source-linked configurations using available local futures data, cost stress and resumable pair checkpoints. See [source batch](docs/research/SOURCE_BATCH.md). Research only; 274 leads are not 274 verified strategies.

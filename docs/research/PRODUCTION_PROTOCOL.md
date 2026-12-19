@@ -19,7 +19,7 @@ python -m pip install -r notebooks/requirements.txt
 python -m scripts.production_research status
 ```
 
-Open `notebooks/strategy_optimizer_offline.ipynb`. Default `RESEARCH_MODE="production"`, `PROTOCOL_ACTION="status"` is safe and offline. Original optimizer remains available with `RESEARCH_MODE="exploratory"`; it is the biased legacy top-50 >$100M nonstable snapshot, not a clean holdout.
+Open `notebooks/strategy_optimizer_offline.ipynb`. Select `RESEARCH_MODE="production"`, `PROTOCOL_ACTION="status"` to check this gate. The default notebook now runs the separate exploratory source batch. Original optimizer remains available with `RESEARCH_MODE="exploratory"`; it is the biased legacy top-50 >$100M nonstable snapshot, not a clean holdout.
 
 After discovery and executable shortlist are reviewed, fill `docs/research/protocol.json` configs and supply a verified local universe manifest. Commit reviewed inputs. Then:
 

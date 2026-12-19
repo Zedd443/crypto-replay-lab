@@ -330,7 +330,7 @@ function Replay({mode}) {
         <DataTools symbol={symbol} resume={resume} create={newSession} session={session} busy={busy}
           refresh={async id=>{await refreshDatasets();setSelected(id)}}/>
       </section>}
-      {mode==='research'&&session&&<ResearchPanel datasets={datasets} blind={blind} orders={orders} drawings={drawings} candles={candles} session={session}
+      {mode==='research'&&session&&<ResearchPanel datasets={datasets} onRefreshDatasets={refreshDatasets} blind={blind} orders={orders} drawings={drawings} candles={candles} session={session}
         timeframe={tf} isDemo={Boolean(datasets.find(d=>d.id===session.dataset_id)?.is_demo)}
         selectedDrawing={selectedDrawing} onSelectDrawing={setSelectedDrawing}/>}
       {mode==='replay'&&<section ref={chartShell} className="panel chart-shell" data-fullscreen={fullscreen||undefined}>

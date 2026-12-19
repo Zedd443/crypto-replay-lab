@@ -64,3 +64,62 @@ def test_bad_second_month_does_not_create_partial_cache(tmp_path):
     res=client.get("/api/research/history?dataset_id="+ds["id"])
     assert res.status_code==400 and "duration" in res.json["error"]
     assert client.get("/api/datasets").json[0].get("candles") is None
+
+
+def test_futures_research_full_2026_date_range_without_materializing(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from backend import parquet_source
+    def ms(y,m):
+        return int(datetime(y,m,1,tzinfo=timezone.utc).timestamp()*1000)
+    futures=tmp_path/"futures"
+    # Actual directory naming: one folder per symbol, then 1m, then monthly files.
+    month(futures,"BTCUSDT","2020-01.parquet",ms(2020,1),60,60000,nested="1m")
+    for m in range(1,12):
+        a,b=ms(2026,m),ms(2026,m+1)
+        month(futures,"BTCUSDT",f"2026-{m:02}.parquet",a,(b-a)//60000,60000,nested="1m")
+    month(futures,"ETHUSDT","2026-01.parquet",ms(2026,1),60,60000,nested="1m")
+    month(futures,"SOLUSDT","2026-01.parquet",ms(2026,1),60,60000,nested="1m")
+    c=create_app(tmp_path/"futures.sqlite",seed=False,raw_dir=tmp_path/"raw",
+        index_dir=tmp_path/"index",futures_dir=futures,resampled_dir=tmp_path/"resampled").test_client()
+    datasets=c.get("/api/datasets").json
+    assert {d["symbol"] for d in datasets}=={"BTCUSDT","ETHUSDT","SOLUSDT"}
+    btc=next(d for d in datasets if d["symbol"]=="BTCUSDT")
+    assert btc["local_current"] and btc["base_ms"]==60000 and btc["partition_count"]==12
+    # Metadata must not decode full monthly payloads or populate SQLite.
+    original=parquet_source.batches
+    visited=[]
+    def track(source):
+        visited.extend(p.name for p in source.paths)
+        yield from original(source)
+    monkeypatch.setattr(parquet_source,"batches",track)
+    uri="/api/research/history?dataset_id="+btc["id"]
+    meta=c.get(uri).json
+    assert meta["first_ms"]==ms(2020,1) and meta["end_ms"]==ms(2026,12)
+    assert visited==[]
+    out=c.get(uri+f"&tf=1h&start={ms(2026,1)}&end={ms(2026,12)}").json
+    assert len(out["candles"])==out["expected"]==8016 and out["missing"]==0
+    assert out["candles"][0]==dict(time=ms(2026,1),open=10,high=12,low=9,close=11,volume=120,complete=True)
+    assert visited==[f"2026-{m:02}.parquet" for m in range(1,12)]
+    assert next(d for d in c.get("/api/datasets").json if d["id"]==btc["id"]).get("candles") is None
+
+
+def test_direct_futures_excludes_gap_and_matches_replay_snapshot(tmp_path):
+    futures=tmp_path/"futures"
+    start=1769904000000
+    month(futures,"BTCUSDT","2026-01.parquet",start-3600000,60,60000,nested="1m")
+    month(futures,"BTCUSDT","2026-02.parquet",start+60000,119,60000,nested="1m")
+    c=create_app(tmp_path/"futures.sqlite",seed=False,raw_dir=tmp_path/"raw",
+        index_dir=tmp_path/"index",futures_dir=futures,resampled_dir=tmp_path/"resampled").test_client()
+    ds=c.get("/api/datasets").json[0]
+    uri="/api/research/history?dataset_id="+ds["id"]+f"&tf=1h&start={start-3600000}&end={start+7200000}"
+    out=c.get(uri).json
+    assert out["missing"]==1 and [b["time"] for b in out["candles"]]==[start-3600000,start+3600000]
+    session=c.post("/api/sessions",json={"dataset_id":ds["id"],"start":"latest"}).json
+    assert session["total"]==179
+    # Removing source files after snapshot creation still allows the saved
+    # replay/history to use the original SQLite snapshot.
+    for path in (futures/"BTCUSDT"/"1m").glob("*.parquet"):
+        path.unlink()
+    cached=c.get(uri).json
+    assert cached["candles"]==out["candles"] and cached["missing"]==out["missing"]
+    assert c.get("/api/sessions/"+session["id"]).json==session

@@ -136,3 +136,28 @@ test('Research controls use readable text and explain an outdated API response',
  await expect(page.getByLabel('Research dataset')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(392);
 });
+
+test('Refreshing Research discovers all monthly futures coins and rejects out-of-range dates',async({page})=>{
+ await page.goto('/#/research');
+ await expect(page.getByLabel('Research dataset')).toBeVisible();
+ const ids=['BTCUSDT','ETHUSDT','SOLUSDT'];
+ const local=ids.map(symbol=>({id:'futures:'+symbol+':fixture',symbol,base_ms:60000,is_demo:0,local_current:true,partition_count:12,source_label:'Monthly Parquet · futures'}));
+ await page.route('**/api/datasets',async route=>{
+   const response=await route.fetch();
+   await route.fulfill({json:[...await response.json(),...local]});
+ });
+ await page.route('**/api/research/history?**',async route=>{
+   const id=new URL(route.request().url()).searchParams.get('dataset_id');
+   await route.fulfill({json:{dataset_id:id,symbol:id.split(':')[1],base_ms:60000,is_demo:false,
+     first_ms:Date.parse('2026-01-01T00:00:00Z'),end_ms:Date.parse('2026-12-01T00:00:00Z')}});
+ });
+ await page.getByRole('button',{name:'Refresh datasets'}).click();
+ await expect(page.getByLabel('Research dataset')).toHaveValue(local[0].id);
+ await expect(page.locator('.research-catalog')).toContainText('3 local futures 1m markets');
+ await expect(page.locator('optgroup[label="Futures 1m · monthly folders"] option')).toHaveCount(3);
+ await page.getByLabel('Research dataset').selectOption(local[1].id);
+ await expect(page.getByLabel('Research through UTC')).toHaveValue('2026-11-30');
+ await page.getByLabel('Research through UTC').fill('2026-12-31');
+ await expect(page.getByRole('alert')).toContainText('Selected dates exceed');
+ await expect(page.getByRole('button',{name:'Load history'})).toBeDisabled();
+});

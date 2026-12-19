@@ -16,7 +16,7 @@ function Sparkline({values}){
     <polyline fill="none" stroke={values.at(-1)>=0?'#3acaa6':'#ee8486'} strokeWidth="2.4" points={points}/>
   </svg>;
 }
-export default function ResearchPanel({orders,drawings,candles,session,timeframe,isDemo,selectedDrawing,onSelectDrawing,datasets,blind}){
+export default function ResearchPanel({orders,drawings,candles,session,timeframe,isDemo,selectedDrawing,onSelectDrawing,datasets,blind,onRefreshDatasets}){
   const [tab,setTab]=useState('signals');
   const result=useMemo(()=>evaluateTrades(orders),[orders]);
   const readings=useMemo(()=>analyzeDrawings(drawings,candles),[drawings,candles]);
@@ -31,7 +31,7 @@ export default function ResearchPanel({orders,drawings,candles,session,timeframe
       <span className="muted">Trade / drawing tabs: session only · {session?.contaminated?'rewind contaminated':'replay-visible'}</span>
     </div>
     {tab==='assessments'?<AssessmentPanel session={session} timeframe={timeframe} drawings={drawings}
-      selectedDrawing={selectedDrawing} onSelectDrawing={onSelectDrawing} isDemo={isDemo}/>:tab==='signals'?(datasets&&!blind?<ResearchHistory {...{datasets,session,candles,timeframe,isDemo,blind}}/>:<SignalLab candles={candles} timeframe={timeframe} isDemo={isDemo}/>):tab==='trades'?<>
+      selectedDrawing={selectedDrawing} onSelectDrawing={onSelectDrawing} isDemo={isDemo}/>:tab==='signals'?(datasets&&!blind?<ResearchHistory {...{datasets,session,candles,timeframe,isDemo,blind}} onRefresh={onRefreshDatasets}/>:<SignalLab candles={candles} timeframe={timeframe} isDemo={isDemo}/>):tab==='trades'?<>
       <div className="metrics-grid">
         <div><small>Closed trades</small><strong>{result.count}</strong></div>
         <div><small>Win rate</small><strong>{pct(result.winRate)}</strong></div>

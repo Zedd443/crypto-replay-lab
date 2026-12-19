@@ -89,3 +89,70 @@ def batches(source: Source):
             gaps += (rows[0]["ts"]-previous)//source.base_ms-1
         previous = rows[-1]["ts"]
         yield rows, gaps
+
+
+def file_bounds(path: Path):
+    """Use Parquet footer statistics rather than scanning years of rows."""
+    file = pq.ParquetFile(path)
+    if not file.metadata.num_rows:
+        return None
+    column = file.schema.names.index("open_time")
+    stats = [file.metadata.row_group(i).column(column).statistics
+             for i in range(file.metadata.num_row_groups)]
+    def ms(value):
+        return pa.scalar(value).cast(pa.timestamp("ms", tz="UTC")).cast(pa.int64()).as_py()
+    if stats and all(s is not None and s.has_min_max for s in stats):
+        return min(ms(s.min) for s in stats), max(ms(s.max) for s in stats)
+    times = _milliseconds(file.read(columns=["open_time"])["open_time"])
+    return min(times), max(times)
+
+
+def partitions(source: Source):
+    return [(path, bounds) for path in source.paths if (bounds := file_bounds(path)) is not None]
+
+
+def research_bars(source: Source, parts, tf: str, start: int, end: int):
+    """Read only overlapping partitions and build complete UTC buckets.
+
+    No SQLite writes, no replay changes and no forward filling of gaps.
+    """
+    from .engine import bucket_start
+    span = TF_MS[tf]
+    base = source.base_ms
+    result = []
+    current = None
+    count = 0
+    first = last = previous = None
+
+    def finish():
+        if (current is not None and count == span//base
+                and first == current["time"] and last == first+span-base):
+            result.append(current)
+
+    for path, (lo, hi) in parts:
+        if hi < start or lo > end-base:
+            continue
+        for rows, _ in batches(Source(source.symbol, base, (path,))):
+            for row in rows:
+                ts = row["ts"]
+                if not start <= ts <= end-base:
+                    continue
+                if previous is not None and ts <= previous:
+                    raise ValueError(f"{path.name}: overlapping or unsorted months")
+                previous = ts
+                key = bucket_start(ts, tf)
+                if current is None or current["time"] != key:
+                    finish()
+                    current = {"time": key, "open": row["open"], "high": row["high"],
+                               "low": row["low"], "close": row["close"], "volume": row["volume"],
+                               "complete": True}
+                    first, count = ts, 1
+                else:
+                    current["high"] = max(current["high"], row["high"])
+                    current["low"] = min(current["low"], row["low"])
+                    current["close"] = row["close"]
+                    current["volume"] += row["volume"]
+                    count += 1
+                last = ts
+    finish()
+    return result

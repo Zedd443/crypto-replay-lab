@@ -152,8 +152,10 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         stored = {row["id"]: dict(row) for row in rows}
         local = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir)
         for dataset_id, source in local.items():
-            stored.setdefault(dataset_id, {"id":dataset_id,"symbol":source.symbol,
+            record = stored.setdefault(dataset_id, {"id":dataset_id,"symbol":source.symbol,
                                            "is_demo":0,"base_ms":source.base_ms})
+            record["local_current"] = True
+            record["partition_count"] = len(source.paths)
         for dataset_id, row in stored.items():
             if dataset_id.startswith(("index:", "futures:", "resampled:")):
                 kind = dataset_id.split(":",1)[0]
@@ -187,21 +189,40 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         """Explicit offline research. Never advances or modifies a replay session."""
         dataset_id = request.args.get("dataset_id", "")
         dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
-        if dataset is None:
-            path = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir).get(dataset_id)
-            if path is None:
-                return jsonify({"error": "Dataset not found. Import data first."}), 404
+        # A large 1m monthly collection is read directly for independent
+        # research; selecting a dataset must not import seven years into SQLite.
+        direct = None
+        parts = []
+        if dataset_id.startswith("futures:"):
+            direct = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir).get(dataset_id)
+        if direct:
             try:
-                load_local_dataset(dataset_id, path)
+                parts = parquet_source.partitions(direct)
+                if not parts:
+                    return jsonify({"error": "Empty futures dataset"}), 404
+                bounds = (min(b[0] for _,b in parts),max(b[1] for _,b in parts))
+                base = direct.base_ms
+                meta = {"dataset_id":dataset_id,"symbol":direct.symbol,"is_demo":False,
+                        "base_ms":base,"first_ms":bounds[0],"end_ms":bounds[1]+base,
+                        "source":"Futures monthly Parquet · direct"}
             except (OSError, ValueError, TypeError, KeyError, NotImplementedError) as err:
-                return jsonify({"error": f"Unable to read local Parquet: {err}"}), 400
-            dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
-        base = dataset["base_ms"]
-        bounds = db().execute("SELECT MIN(ts), MAX(ts) FROM candles WHERE dataset_id=?", (dataset_id,)).fetchone()
-        if bounds[0] is None:
-            return jsonify({"error": "Empty dataset"}), 404
-        meta = {"dataset_id": dataset_id, "symbol": dataset["symbol"], "is_demo": bool(dataset["is_demo"]),
-                "base_ms": base, "first_ms": bounds[0], "end_ms": bounds[1]+base}
+                return jsonify({"error":f"Unable to inspect futures Parquet: {err}"}), 400
+        else:
+            if dataset is None:
+                path = parquet_source.discover(raw_dir, index_dir, futures_dir, resampled_dir).get(dataset_id)
+                if path is None:
+                    return jsonify({"error": "Dataset not found. Refresh datasets after moving files."}), 404
+                try:
+                    load_local_dataset(dataset_id, path)
+                except (OSError, ValueError, TypeError, KeyError, NotImplementedError) as err:
+                    return jsonify({"error": f"Unable to read local Parquet: {err}"}), 400
+                dataset = db().execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+            base = dataset["base_ms"]
+            bounds = db().execute("SELECT MIN(ts), MAX(ts) FROM candles WHERE dataset_id=?", (dataset_id,)).fetchone()
+            if bounds[0] is None:
+                return jsonify({"error": "Empty dataset"}), 404
+            meta = {"dataset_id": dataset_id, "symbol": dataset["symbol"], "is_demo": bool(dataset["is_demo"]),
+                    "base_ms": base, "first_ms": bounds[0], "end_ms": bounds[1]+base}
         if not any(k in request.args for k in ("start", "end", "tf")):
             return jsonify(meta)
         tf = request.args.get("tf", "1h")
@@ -213,6 +234,15 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         if (end-start+span-1)//span > 100000:
             return jsonify({"error": "More than 100,000 bars requested. Use a higher timeframe or shorter date range."}), 400
         offset = THREE_DAYS_MS if tf == "1w" else 0
+        first_bucket = ((start+offset+span-1)//span)*span-offset
+        expected = max(0,(end-first_bucket)//span)
+        if direct:
+            try:
+                result = parquet_source.research_bars(direct, parts, tf, start, end)
+            except (OSError, ValueError, TypeError, KeyError, NotImplementedError) as err:
+                return jsonify({"error":f"Unable to read futures Parquet: {err}"}), 400
+            return jsonify({**meta, "timeframe":tf, "start":start, "end":end,
+                            "expected":expected, "missing":expected-len(result), "candles":result})
         # Full, aligned candles only; a missing constituent makes a gap rather
         # than a seemingly valid OHLC bar. No fills outside requested bounds.
         bars = db().execute("""
@@ -230,8 +260,6 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
             ORDER BY bucket
         """, (offset,span,dataset_id,start,end-base,span,offset,dataset_id,dataset_id,
               span//base,span,offset,span,base)).fetchall()
-        first_bucket = ((start+offset+span-1)//span)*span-offset
-        expected = max(0,(end-first_bucket)//span)
         result = [dict(row, complete=True) for row in bars]
         return jsonify({**meta, "timeframe": tf, "start": start, "end": end,
                         "expected": expected, "missing": expected-len(result), "candles": result})

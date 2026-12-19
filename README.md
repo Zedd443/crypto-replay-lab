@@ -76,3 +76,7 @@ Standard replay brackets use observed cursor prices for manual fills, draggable 
 Live can only act on observed updates. It cannot fill missed moves while offline. Strict replay uses subsequent underlying base bars. Gaps can fill at the open. A stop takes priority when both exits are reachable in one bar. Intrabar pending entries defer exit checks to avoid using earlier price movement. These approximations omit order queue, true spread, funding and exchange liquidation.
 
 See [test results, screenshots and remaining work](docs/IMPLEMENTATION_STATUS.md), [research notes](docs/INDICATOR_RESEARCH.md) and [candidate catalog](docs/candidates.csv). Code is MIT licensed. Third-party data and libraries retain their terms.
+
+### Offline CPU strategy optimizer (VS Code Jupyter)
+
+Open `notebooks/strategy_optimizer_offline.ipynb` in VS Code with a Python/Jupyter kernel. Install Node.js 18+ and run `python -m pip install -r notebooks/requirements.txt` once while online. Run all cells offline with the same `data/futures/<PAIR>/1m/YYYY-MM.parquet` folders used by Research; no server, API keys or download required. The notebook uses the current Replay Lab rule engine and a dated market-cap snapshot for the top 50 available eligible local pairs (strictly above $100M, stablecoins excluded). Edit the first configuration cell for custom paths and search settings. Checkpointed results and the ZIP are under `data/strategy_optimizer/`. Match the reported final dates and settings, not the full training history, when checking candidates in Research.

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import csv
 import io
+import json
 import os
 import random
 import re
@@ -237,8 +238,15 @@ def create_app(database_path: str | Path | None = None, seed: bool = True,
         if not 0 <= warmup <= 2000:
             return jsonify({"error":"Warmup must be 0–2000 bars"}), 400
         cutoff = os.environ.get("CRL_HOLDOUT_START")
-        if cutoff and end > int(datetime.fromisoformat(cutoff).replace(tzinfo=timezone.utc).timestamp()*1000):
-            return jsonify({"error":"Requested dates cross the configured sealed Research holdout."}), 400
+        guard = DEFAULT_DB.parent/"strategy_optimizer"/"holdout_cutoff.json"
+        try:
+            dates = [cutoff] if cutoff else []
+            if guard.is_file():
+                dates.append(json.loads(guard.read_text())["start"])
+            if dates and end > min(int(datetime.fromisoformat(d).replace(tzinfo=timezone.utc).timestamp()*1000) for d in dates):
+                return jsonify({"error":"Requested dates cross the configured sealed Research holdout."}), 400
+        except (ValueError, OSError, KeyError, TypeError):
+            return jsonify({"error":"Invalid holdout cutoff configuration."}), 400
         read_start = max(meta["first_ms"],start-warmup*span)
         funding = {}
         if direct and request.args.get("funding") == "1":

@@ -18,8 +18,8 @@ function fixture(count){
 }
 const bars=fixture(750);
 test('each study has an explicit traceable rule with causal closed signals',()=>{
- assert.equal(SIGNALS.length,116);
- assert.equal(new Set(SIGNALS.map(s=>s.id)).size,116);
+ assert.equal(SIGNALS.length,119);
+ assert.equal(new Set(SIGNALS.map(s=>s.id)).size,119);
  for(const {id,url,description} of SIGNALS){
    assert.match(url,/^https:/);
    assert.match(description,/BUY/);
@@ -91,5 +91,18 @@ test('trend confirmation and slope reversal use only confirmed Kalman estimates'
    assert.ok(all.length>0);
    assert.notDeepEqual(all,price);
    assert.deepEqual(signalsFor('kalman',bars.slice(0,400),opts,step),all.filter(m=>m.time<=400*60));
+ }
+});
+
+test('source benchmarks respect prior channel highs, warm-up and signal direction',()=>{
+ const sample=Array.from({length:204},(_,i)=>({time:i*step,complete:true,open:100,close:100,high:101,low:99,volume:10}));
+ sample[200]={...sample[200],high:105,close:103};
+ sample[201]={...sample[201],low:95,close:97};
+ assert.deepEqual(signalsFor('dcTrend',sample,{},step).map(x=>[x.time,x.text]),[[12000,'BUY'],[12060,'SELL']]);
+ assert.equal(signalsFor('goldenCross',sample,{},step)[0].text,'BUY');
+ for(const id of ['dcTrend','goldenCross','ft001']){
+   const events=signalsFor(id,bars,{},step);
+   assert.ok(events.length>0,id);
+   assert.deepEqual(signalsFor(id,bars.slice(0,300),{},step),events.filter(m=>m.time<=300*60));
  }
 });

@@ -16,6 +16,9 @@ function add(ids,type,description,url,mode='Adaptation',cut=0){
     rules[id]={type,description,url,mode,cut};
   }
 }
+add('dcTrend','event','BUY above the previous 20 highs and EMA 200. SELL below the previous 10 lows. Signal adaptation only, without ATR sizing, trailing stop or equity circuit breaker.','https://www.reddit.com/r/algotrading/comments/1ygwqla/10k_637k_537_i_built_and_backtested_a_bitcoin/');
+add('goldenCross','event','BUY on SMA 50 crossing above SMA 200. SELL on the reverse. Intraday adaptation of a daily benchmark.','https://www.reddit.com/r/algotradingcrypto/comments/1vgcrw2/i_backtested_the_golden_cross_on_7_years_of/');
+add('ft001','event','BUY on EMA 20 crossing above EMA 50 with bullish Heikin Ashi close above EMA 20. SELL on EMA 50 crossing above EMA 100 with bearish HA close below EMA 20. Signal adaptation only, without original order, ROI or profit-only exits.','https://github.com/freqtrade/freqtrade-strategies/blob/main/user_data/strategies/Strategy001.py');
 const cross='BUY when close crosses above the line. SELL when it crosses below.';
 add('kalman','price',cross,
   'https://alphasquawk.com/kalman-filter-python-techniques-for-advanced-trading-analysis/');

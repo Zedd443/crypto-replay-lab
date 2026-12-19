@@ -24,7 +24,7 @@ const reference=[
  [2,.817439249,.3*Math.PI,.376110978,17/21,7/9,1.3125,.713680624,11.59229631,4]
 ].flat();
 test('registry has distinct IDs beyond the existing sixteen',()=>{
- assert.equal(new Set(INDICATORS.map(x=>x[0])).size,116);
+ assert.equal(new Set(INDICATORS.map(x=>x[0])).size,119);
  assert.equal(Object.keys(studies).length,100);
 });
 for(const [index,id] of Object.keys(studies).entries())test(studies[id].category+' / '+id,()=>{

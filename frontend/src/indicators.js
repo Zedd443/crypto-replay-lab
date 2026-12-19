@@ -1,6 +1,10 @@
 import {studies,studyValues} from './studies.js';
 // All calculations read the visible prefix at or before the plotted candle.
+export const FIXED_RULES=['dcTrend','goldenCross','ft001'];
 export const INDICATORS = [
+  ['dcTrend','Donchian 20/10 + EMA 200','marker','Source rules'],
+  ['goldenCross','SMA 50/200 cross','marker','Source rules'],
+  ['ft001','Freqtrade 001 · EMA + Heikin Ashi','marker','Source rules'],
   ...Object.values(studies).map(s=>[s.id,s.name,s.pane,s.category]),
   ['sma','SMA 20','overlay'], ['ema','EMA 50','overlay'],
   ['bands','Bollinger Bands 20 / 2','overlay'], ['donchian','Donchian 20','overlay'],
@@ -127,7 +131,39 @@ function displacements(candles,length=14,threshold=1.2){
   });
   return marks;
 }
+// Fixed signal benchmarks. Controls change only the named entry condition.
+// Orders use actual next opens, never synthetic Heikin Ashi prices.
+function sourceSignals(id,bars,control){
+  const close=bars.map(b=>b.close), signals=[];
+  const dc=id==='dcTrend', ft=id==='ft001';
+  const slow=dc?ema(close,200):ft?ema(close,50):rolling(close,200,mean);
+  const fast=dc?null:ft?ema(close,20):control?close:rolling(close,50,mean);
+  const trend=ft?ema(close,100):null;
+  let haOpen,haClose;
+  for(let i=0;i<bars.length;i++){
+    const b=bars[i];
+    if(!b.complete)continue;
+    if(ft){
+      haOpen=i?(haOpen+haClose)/2:(b.open+b.close)/2;
+      haClose=(b.open+b.high+b.low+b.close)/4;
+    }
+    if(!i||!Number.isFinite(slow[i-1])||(ft&&!Number.isFinite(trend[i-1])))continue;
+    let buy,sell;
+    if(dc){
+      buy=(control||b.close>slow[i])&&b.close>Math.max(...bars.slice(i-20,i).map(x=>x.high));
+      sell=b.close<Math.min(...bars.slice(i-10,i).map(x=>x.low));
+    }else{
+      buy=fast[i-1]<=slow[i-1]&&fast[i]>slow[i]&&(!ft||control||(haClose>fast[i]&&haClose>haOpen));
+      sell=ft?slow[i-1]<=trend[i-1]&&slow[i]>trend[i]&&haClose<fast[i]&&haClose<haOpen:
+        fast[i-1]>=slow[i-1]&&fast[i]<slow[i];
+    }
+    if(buy!==sell)signals.push(marker(b,!!buy,buy?'BUY':'SELL'));
+  }
+  return {markers:signals};
+}
+
 export function calculateIndicator(id,candles,options={}){
+  if(FIXED_RULES.includes(id))return sourceSignals(id,candles,options.control===true);
   const defaults=DEFAULT_INDICATOR_OPTIONS[id]||{};
   const p={...defaults,...options};
   for(const def of INDICATOR_SETTINGS[id]||[]){

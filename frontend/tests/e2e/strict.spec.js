@@ -78,7 +78,7 @@ test('study decision rules and noise ratio travel between Research and Replay',a
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/#/research');
  const select=page.getByLabel('Backtest signal');
- await expect(select.locator('option')).toHaveCount(116);
+ await expect(select.locator('option')).toHaveCount(119);
  await select.selectOption('kalman');
  await page.getByLabel('Noise ratio Q/R').fill('0.19');
  await page.getByLabel('Kalman rule').selectOption('aligned');

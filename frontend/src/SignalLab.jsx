@@ -6,7 +6,7 @@ import {duration} from './holding.js';
 import {TF_MILLISECONDS} from './ghostScenario.js';
 import {HOLDING_PERIODS,backtestSignal} from './signalBacktest.js';
 import {kalmanModes,ruleFor,signalsFor,SIGNALS} from './tradingRules.js';
-import {INDICATORS,DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS,calculateIndicator} from './indicators.js';
+import {FIXED_RULES,INDICATORS,DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS,calculateIndicator} from './indicators.js';
 import {useSelection,selectRule} from './signalSelection.js';
 import {strategyOptions} from './strategyOptions.js';
 
@@ -37,6 +37,7 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
   },[active]);
   const span=TF_MILLISECONDS[timeframe],params=settings[id]||{};
   const rule=ruleFor(id,params);
+  const fixed=FIXED_RULES.includes(id);
   const timed=exit==='time'||exit==='tp-sl',bracket=exit==='bracket'||exit==='tp-sl';
   const fields=[
     ...(timed?[['holding','Holding period',5,1,200]]:[]),
@@ -86,7 +87,7 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
       <button disabled={!valid||applied} onClick={apply}>{applied?'On chart':historySymbol?'Apply rule to charts':'Show signals on chart'}</button>
     </div>
     <div className="signal-controls">
-      <label>Indicator<select aria-label="Backtest signal" value={id} onChange={e=>pick(e.target.value)}>
+      <label>Indicator<select aria-label="Backtest signal" value={id} onChange={e=>{const v=e.target.value;pick(v);if(FIXED_RULES.includes(v)){setSide("long");setExit("opposite")}}}>
         {menu}
       </select></label>
       {id==='kalman'&&<label>Kalman rule<select value={params.trigger||'price'}
@@ -102,6 +103,7 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
       </select></label>
       {definitions.map(input(params,v=>edit({...settings,[id]:v})))}
     </div>
+    {fixed&&<p className="signal-context">Source benchmark uses Long only and Opposite signal. Other directions or exits are local experiments.</p>}
     <div className="rule-description"><strong>{rule.mode} · {names[id]}</strong> {rule.description}
       {' '}<a href={rule.url} target="_blank" rel="noreferrer">Method reference</a>
       {id==='kalman'&&<p>The filter starts from the preceding close for each window. Higher Q/R reacts faster.</p>}
@@ -115,6 +117,7 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
         timed?inputs.holding+' × '+timeframe+' = '+duration(+inputs.holding,timeframe)+(bracket?' maximum. TP or SL may exit earlier.':' from entry open through the final close.'):'No bar limit. Only a stop or target closes a trade.'}
         {bracket?' If both levels are reached within one candle, the stop wins unless the opening price already triggered an exit.':''}
         {' '}Indicator periods count historical bars. Fees apply to both fills. Funding and liquidation are excluded.</p>
+      <p className="signal-context">{bars.length?('Full sample · '+when(bars[0].time)+' → '+when(bars.at(-1).time+span)+' UTC (end exclusive). '):''}Avg net / trade = sum of realized net returns after fees and slippage ÷ closed trades. Open positions are excluded.</p>
       <div className="signal-stat-row">
         {[['Closed trades',s.count],['Win rate',pct(s.winRate)],['Avg net / trade',pct(s.avgReturn)],['Net sum',s.count?fmt(s.totalNetPct,' pp'):'—'],
           ['Profit factor',fmt(s.profitFactor)],['Max drawdown',s.count?fmt(s.maxDrawdown,' pp'):'—']].map(([label,value])=>

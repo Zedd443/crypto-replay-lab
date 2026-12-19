@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from 'react';
+import {FIXED_RULES} from './indicators.js';
 import {rules} from './tradingRules.js';
 import {strategyOptions} from './strategyOptions.js';
 const key='crl-signal-rule';
@@ -23,7 +24,7 @@ export function useSelection(){
   return useSyncExternalStore(listen,()=>current);
 }
 export function selectRule(id,parameters={},strategy){
-  current=id?{id,parameters,strategy:strategyOptions(strategy??(current?.id===id?current.strategy:undefined))}:null;
+  current=id?{id,parameters,strategy:strategyOptions(strategy??(current?.id===id?current.strategy:FIXED_RULES.includes(id)?{side:'long'}:undefined))}:null;
   try{localStorage.setItem(key,JSON.stringify(current))}catch{}
   window.dispatchEvent(new Event(key));
 }

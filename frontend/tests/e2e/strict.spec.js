@@ -179,3 +179,26 @@ test('Research accepts 30 percent in-sample and explains split without changing 
  await split.fill('95');
  await expect(page.getByRole('table',{name:'Performance breakdown'})).toBeVisible();
 });
+
+test('Research strategy settings transfer to chart and edits return to Research',async({page})=>{
+ await page.goto('/#/research');
+ await page.getByLabel('Backtest signal').selectOption('kalman');
+ await page.getByLabel('Signal direction').selectOption('long');
+ await page.getByLabel('Signal exit method').selectOption('time');
+ await page.getByLabel('Holding period',{exact:true}).fill('50');
+ await page.getByLabel('Fee % per side',{exact:true}).fill('0.075');
+ await page.getByLabel('Slippage % per fill',{exact:true}).fill('0.01');
+ await page.getByRole('button',{name:'Show signals on chart'}).click();
+ await page.locator('[href="#/replay"]').click();
+ await page.locator('.legend button[title*="Kalman"]').click();
+ await expect(page.getByLabel('Strategy direction')).toHaveValue('long');
+ await expect(page.getByLabel('Strategy exit method')).toHaveValue('time');
+ await expect(page.getByLabel('Strategy Holding period')).toHaveValue('50');
+ await expect(page.getByLabel('Strategy Fee % per side')).toHaveValue('0.075');
+ await page.getByLabel('Strategy Holding period').fill('20');
+ await page.getByLabel('Strategy Holding period').press('Enter');
+ await page.keyboard.press('Escape');
+ await page.locator('[href="#/research"]').click();
+ await expect(page.getByLabel('Holding period',{exact:true})).toHaveValue('20');
+ await expect(page.getByLabel('Signal direction')).toHaveValue('long');
+});

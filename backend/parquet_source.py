@@ -11,7 +11,7 @@ from .engine import TF_MS, validate_and_normalize
 
 SUFFIX = "_15m.parquet"
 BASE_MS = TF_MS["15m"]
-SYMBOL = re.compile(r"[A-Z0-9]{2,32}USDT\Z")
+SYMBOL = re.compile(r"[A-Z0-9]{1,32}USDT\Z")
 COLUMNS = ("open_time", "open", "high", "low", "close", "volume")
 
 

@@ -8,6 +8,7 @@ import {HOLDING_PERIODS,backtestSignal} from './signalBacktest.js';
 import {kalmanModes,ruleFor,signalsFor,SIGNALS} from './tradingRules.js';
 import {INDICATORS,DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS,calculateIndicator} from './indicators.js';
 import {useSelection,selectRule} from './signalSelection.js';
+import {strategyOptions} from './strategyOptions.js';
 
 const fmt=(x,unit='')=>Number.isFinite(x)?x.toFixed(3)+unit:'—';
 const pct=x=>fmt(x,'%');
@@ -28,11 +29,11 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
   const active=useSelection();
   const [id,pick]=useState(active?.id||'kalman');
   const [settings,edit]=useState(()=>({...DEFAULT_INDICATOR_OPTIONS,...(active?{[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}:{})}));
-  const [exit,setExit]=useState('opposite'),[side,setSide]=useState('both');
-  const [inputs,setInputs]=useState({holding:5,feePct:.05,slippagePct:0,stopPct:1,targetPct:2,split:70});
+  const [exit,setExit]=useState(()=>strategyOptions(active?.strategy).exitMode),[side,setSide]=useState(()=>strategyOptions(active?.strategy).side);
+  const [inputs,setInputs]=useState(()=>strategyOptions(active?.strategy));
   const [raw,toggle]=useState(false);
   useEffect(()=>{
-    if(active){pick(active.id);edit(prev=>({...prev,[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}))}
+    if(active){pick(active.id);edit(prev=>({...prev,[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}));const s=strategyOptions(active.strategy);setInputs(s);setExit(s.exitMode);setSide(s.side)}
   },[active]);
   const span=TF_MILLISECONDS[timeframe],params=settings[id]||{};
   const rule=ruleFor(id,params);
@@ -75,10 +76,10 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
     all[id]={...all[id],...normalized,trigger:params.trigger||'price',source:'close',higher:''};
     localStorage.setItem('crl-enabled-indicators',JSON.stringify([...new Set([...ids,id])]));
     localStorage.setItem('crl-indicator-settings',JSON.stringify(all));
-    selectRule(id,all[id]);
+    selectRule(id,all[id],strategyOptions({...inputs,exitMode:exit,side,markerMode:'fills'}));
     window.dispatchEvent(new CustomEvent('plot-signal',{detail:{id,parameters:all[id]}}));
   }
-  const applied=active?.id===id&&(params.trigger||'price')===(active.parameters.trigger||'price')&&definitions.every(([key,,base])=>+(params[key]??base)===+(active.parameters[key]??base));
+  const applied=active?.id===id&&JSON.stringify(strategyOptions(active.strategy))===JSON.stringify(strategyOptions({...inputs,exitMode:exit,side,markerMode:'fills'}))&&(params.trigger||'price')===(active.parameters.trigger||'price')&&definitions.every(([key,,base])=>+(params[key]??base)===+(active.parameters[key]??base));
   if(!ready)return null;
   return <section className="signal-lab" aria-label="Signal backtesting research">
     <div className="rule-heading"><strong>{isDemo?'Synthetic data · ':''}{historySymbol?historySymbol+' · ':''}{timeframe} · {bars.length.toLocaleString()} closed {historySymbol?'historical':'replay'} bars</strong>
@@ -109,7 +110,7 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
     <div className="signal-controls">{fields.map(input(inputs,setInputs))}</div>
     {!valid?<p role="alert">{invalidFields.map(([key,label,,min,max])=>label+': '+min+'–'+max+(integer(key)?' (whole numbers)':'')).join(' · ')}{id==='macd'&&!(+params.fast<+params.slow)?' Fast EMA must be shorter than slow EMA.':''}</p>:<>
       <p className="signal-context">In sample {inputs.split}% ({splitIndex.toLocaleString()} bars) · Out of sample {100-inputs.split}% ({(bars.length-splitIndex).toLocaleString()} bars). {splitIndex>0&&splitIndex<bars.length?'Out of sample starts '+when(bars[splitIndex].time)+' UTC. ':''}This changes the Performance breakdown, not the full-period totals or trading rules.</p>
-      <p className="signal-context">BUY and SELL mark closed-bar decisions. Entry at the next open. One position at a time. The preview includes signals skipped by position and direction filters. Charts share the rule and its settings. {historySymbol?'Applying this rule does not change the chart market, timeframe or replay cursor. ':''}Live uses its own market and bars.
+      <p className="signal-context">BUY and SELL mark closed-bar decisions. Entry at the next open. One position at a time. The preview includes signals skipped by position and direction filters. Charts share the rule, direction, exits, holding and costs when applied; chart strategy fills use its own visible closed bars. {historySymbol?'Applying this rule does not change the chart market, timeframe or replay cursor. ':''}Live uses its own market and bars.
         {' '}{exit==='opposite'?'Exit at the open after an opposite signal. Reverse only when the selected direction allows it.':
         timed?inputs.holding+' × '+timeframe+' = '+duration(+inputs.holding,timeframe)+(bracket?' maximum. TP or SL may exit earlier.':' from entry open through the final close.'):'No bar limit. Only a stop or target closes a trade.'}
         {bracket?' If both levels are reached within one candle, the stop wins unless the opening price already triggered an exit.':''}

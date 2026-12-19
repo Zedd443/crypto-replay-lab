@@ -1,5 +1,8 @@
 import {rules,ruleFor,kalmanModes,signalsFor} from './tradingRules.js';
 import {selectRule,useSelection} from './signalSelection.js';
+import {backtestSignal} from './signalBacktest.js';
+import {strategyOptions,executionOptions,strategyMarkers} from './strategyOptions.js';
+import {duration} from './holding.js';
 import {History,Layers,ChartNoAxesCombined,Camera,Download,Maximize,Minimize,Scan,RotateCcw,X,SlidersHorizontal} from 'lucide-react';
 import React, { useEffect, useRef } from 'react';
 import { createChart, BarSeries, AreaSeries, CandlestickSeries, HistogramSeries, LineSeries, CrosshairMode, createSeriesMarkers } from 'lightweight-charts';
@@ -121,8 +124,11 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
     const source=opts.source||'close';
     if(source!=='close')rows=rows.map(c=>({...c,close:c[source]}));
     const output=calculateIndicator(base,rows,opts);
-    if(selectedRule?.id===id&&!opts.higher&&source==='close')
-      output.markers=signalsFor(base,rows,opts,TF_MILLISECONDS[timeframe],output);
+    if(selectedRule?.id===id&&!opts.higher&&source==='close'){
+      const span=TF_MILLISECONDS[timeframe],events=signalsFor(base,rows,opts,span,output);
+      output.markers=selectedRule.strategy.markerMode==='raw'?events:strategyMarkers(
+        backtestSignal(rows,events,executionOptions(selectedRule.strategy,span)),rows);
+    }
     return [{id,label,kind,bars:rows.length,...output}];
   }),[enabled,candles,parameters,catalog,timeframe,selectedRule]);
   function duplicate(id){
@@ -710,6 +716,8 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
                 {Object.entries(kalmanModes).map(([value,title])=><option key={value} value={value}>{title}</option>)}
               </select></label>}
               <p>{ruleFor(id,parameters[id]).mode} · {ruleFor(id,parameters[id]).description} Uses closed chart bars and close price. One active rule at a time.</p>
+              {selectedRule?.id===id&&<StrategyControls strategy={selectedRule.strategy} timeframe={timeframe}
+                change={strategy=>selectRule(id,parameters[id],strategy)}/>}
             </div>}
             {kind!=='marker'&&<><input type="color" aria-label={'Line color '+label} value={parameters[id]?.color||'#7cbbff'}
               onChange={e=>setParameters({...parameters,[id]:{...parameters[id],color:e.target.value}})}/>
@@ -789,7 +797,7 @@ function Chart({ plot,clearPlot,type,changeType,strict, candles, timeframe, sess
         return <div key={id}>
           <button title={'Edit '+label} onClick={()=>{editStudy(id);search(id);filterBy('Enabled');setIndicatorMenu(true);setDrawingListOpen(false);setToolMenu(false)}}>
             <i style={{background:parameters[id]?.color||line?.color||'#39ceb2'}}/>
-            <span>{line?.label||label}</span>{selectedRule?.id===id&&<small title={ruleFor(id,parameters[id]).description+' B = BUY, S = SELL. Signals on closed bars, not fills.'}>BUY / SELL</small>}<b>{value}</b>
+            <span>{line?.label||label}</span>{selectedRule?.id===id&&<small title={ruleFor(id,parameters[id]).description+(selectedRule.strategy.markerMode==='raw'?' B = BUY, S = SELL. Closed-bar decisions, not fills.':' Simulated strategy entries and exits, not actual orders.')}>BUY / SELL · {selectedRule.strategy.markerMode==='raw'?'signals':'fills'}</small>}<b>{value}</b>
           </button>
           <button aria-label={'Remove study '+label} onClick={()=>toggleIndicator(id)}><X/></button>
         </div>
@@ -852,4 +860,30 @@ function showRecent(chart,count,padPosition) {
   const from=Math.max(0,count-(count<150?count:140));
   const padding=chart.timeScale().width()<480?(padPosition?9:5):(padPosition?22:12);
   chart.timeScale().setVisibleLogicalRange({from,to:count-1+padding});
+}
+
+function StrategyControls({strategy,timeframe,change}){
+  const s=strategyOptions(strategy);
+  const update=(k,v)=>change({...s,[k]:v});
+  const field=(k,label,min,max,step=1)=><label key={k}>{label}<input key={k+':'+s[k]} aria-label={'Strategy '+label}
+    type="number" min={min} max={max} step={step} defaultValue={s[k]} onBlur={e=>{
+      if(e.target.value!==''&&e.target.validity.valid)update(k,Number(e.target.value));
+      else e.target.value=s[k];
+    }} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/></label>;
+  return <div className="chart-strategy-controls">
+    <label>Markers<select aria-label="Strategy markers" value={s.markerMode} onChange={e=>update('markerMode',e.target.value)}>
+      <option value="fills">Strategy entries / exits</option><option value="raw">Raw BUY / SELL</option>
+    </select></label>
+    <label>Direction<select aria-label="Strategy direction" value={s.side} onChange={e=>update('side',e.target.value)}>
+      <option value="both">Long & short</option><option value="long">Long only</option><option value="short">Short only</option>
+    </select></label>
+    <label>Exit method<select aria-label="Strategy exit method" value={s.exitMode} onChange={e=>update('exitMode',e.target.value)}>
+      <option value="opposite">Opposite signal</option><option value="time">Fixed bars</option><option value="bracket">TP / SL only</option><option value="tp-sl">TP / SL or bar limit</option>
+    </select></label>
+    {['time','tp-sl'].includes(s.exitMode)&&<>{field('holding','Holding period',1,200)}<small>{s.holding} × {timeframe} = {duration(s.holding,timeframe)}</small></>}
+    {['bracket','tp-sl'].includes(s.exitMode)&&<>{field('stopPct','Stop loss %',.001,99,.001)}{field('targetPct','Take profit %',.001,99,.001)}</>}
+    {field('feePct','Fee % per side',0,5,.001)}{field('slippagePct','Slippage % per fill',0,5,.001)}
+    {field('split','In sample %',1,99)}
+    <small>Simulated fills use chart history only; not actual orders. In sample is used in Research only. Press Enter or leave a number field to apply.</small>
+  </div>;
 }

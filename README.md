@@ -80,3 +80,16 @@ See [test results, screenshots and remaining work](docs/IMPLEMENTATION_STATUS.md
 ### Offline CPU strategy optimizer (VS Code Jupyter)
 
 Open `notebooks/strategy_optimizer_offline.ipynb` in VS Code with a Python/Jupyter kernel. Install Node.js 18+ and run `python -m pip install -r notebooks/requirements.txt` once while online. Run all cells offline with the same `data/futures/<PAIR>/1m/YYYY-MM.parquet` folders used by Research; no server, API keys or download required. The notebook uses the current Replay Lab rule engine and a dated market-cap snapshot for the top 50 eligible pairs (strictly above $100M, stablecoins excluded). Missing target pairs are listed in missing_local.csv and skipped, not replaced by lower-ranked pairs. Edit the first configuration cell for custom paths and search settings. Checkpointed results and the ZIP are under `data/strategy_optimizer/`. Match the reported final dates and settings, not the full training history, when checking candidates in Research.
+
+### Download futures OHLCV 1m (same target universe as the offline notebook)
+
+From the Replay Lab root, after installing backend requirements:
+
+```powershell
+python -m backend.futures_download plan --missing-only
+python -m backend.futures_download download
+```
+
+The plan works offline and lists missing target pairs; file count is not a completeness audit. Download uses the same dated market-cap snapshot and defaults to 2023-01-01 through 2026-12-01 UTC (end exclusive). It checks every requested local partition, skips complete ranges, and requests only missing dates for existing partial files. New pairs use checksum-verified Binance public monthly/daily archives. Rows are merged by minute without replacing existing observations; malformed or duplicate local partitions are rejected rather than silently changed. Download only missing pair folders with `download --missing-only`, or use `--symbols BTCUSDT ETHUSDT --start 2026-11-25 --end 2026-12-01`. No index, mark, funding, resampling, or API key. Missing archive days are reported; current UTC day is excluded. The destination defaults to `data/futures` (override with `--root` pointing to the futures folder itself). After download, refresh Research datasets. Complete downloads before starting a long optimizer run, since changes to source files invalidate the checkpoint fingerprint.
+
+Research's Apply rule to charts also persists direction, exit mode, holding, costs and TP/SL. The active indicator's settings on Live/Replay can edit these and switch between raw decisions and simulated entry/exit markers. Results depend on the chart's current symbol, timeframe, and visible history rather than copying Research's historical period; no actual orders are placed.

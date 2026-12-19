@@ -1,5 +1,6 @@
 import {useSyncExternalStore} from 'react';
 import {rules} from './tradingRules.js';
+import {strategyOptions} from './strategyOptions.js';
 const key='crl-signal-rule';
 const listen=notify=>{
   window.addEventListener(key,notify);
@@ -17,12 +18,12 @@ function read(){
   }catch{return null}
 }
 const initial=read();
-let current=rules[initial?.id]?initial:null;
+let current=rules[initial?.id]?{...initial,strategy:strategyOptions(initial.strategy)}:null;
 export function useSelection(){
   return useSyncExternalStore(listen,()=>current);
 }
-export function selectRule(id,parameters={}){
-  current=id?{id,parameters}:null;
+export function selectRule(id,parameters={},strategy){
+  current=id?{id,parameters,strategy:strategyOptions(strategy??(current?.id===id?current.strategy:undefined))}:null;
   try{localStorage.setItem(key,JSON.stringify(current))}catch{}
   window.dispatchEvent(new Event(key));
 }

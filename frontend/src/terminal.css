@@ -275,3 +275,8 @@
 @media(max-width:640px){.app .research-history{grid-template-columns:repeat(2,minmax(0,1fr))}.app .research-history label:first-child,.app .research-history button{grid-column:1/-1}.app .signal-controls,.app .signal-controls:first-of-type{grid-template-columns:repeat(2,minmax(0,1fr))}.app .topbar nav a{font-size:14px}.app .quote{font-size:13px}}
 .app .research-catalog{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 0;color:var(--sub);font-size:14px}
 .app .research-catalog button{padding:5px 9px}
+
+.app .chart-strategy-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0;padding:9px;border:1px solid var(--border);border-radius:6px}
+.app .chart-strategy-controls label{min-width:0}
+.app .chart-strategy-controls :is(input,select){width:100%;max-width:none!important;min-width:0}
+.app .chart-strategy-controls small{grid-column:1/-1}

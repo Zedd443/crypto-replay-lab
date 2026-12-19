@@ -26,11 +26,20 @@ const runs=a=>1+diff(a.map(sign)).filter(Boolean).length;
 function drawdowns(c){
  let peak=c[0];return c.map(x=>{peak=max(peak,x);return 100*(1-x/peak)});
 }
+// The same finite set of angles is reused across all sliding windows.
+const bases=new Map();
 function spectrum(c){
  const a=center(c),n=c.length;
- return Array.from({length:Math.floor(n/2)},(_,k)=>{
-   const w=2*PI*(k+1)/n;
-   const re=sum(a.map((x,i)=>x*cos(w*i))),im=-sum(a.map((x,i)=>x*sin(w*i)));
+ if(!bases.has(n)){
+   bases.set(n,Array.from({length:Math.floor(n/2)},(_,k)=>{
+     const w=2*PI*(k+1)/n;
+     return [Float64Array.from(a,(_,i)=>cos(w*i)),Float64Array.from(a,(_,i)=>sin(w*i))];
+   }));
+ }
+ return bases.get(n).map(([co,si],k)=>{
+   let re=0,imag=0;
+   for(let i=0;i<n;i++){re+=a[i]*co[i];imag+=a[i]*si[i]}
+   const im=-imag;
    return {period:n/(k+1),power:re*re+im*im,phase:Math.atan2(im,re)};
  });
 }

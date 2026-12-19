@@ -4,7 +4,7 @@ import SignalPreview,{Curves} from './SignalPreview.jsx';
 import Evaluation from './Evaluation.jsx';
 import {duration} from './holding.js';
 import {TF_MILLISECONDS} from './ghostScenario.js';
-import {HOLDING_PERIODS,backtestSignal} from './signalBacktest.js';
+import {HOLDING_PERIODS,prepareBacktest} from './signalBacktest.js';
 import {kalmanModes,ruleFor,signalsFor,SIGNALS} from './tradingRules.js';
 import {FIXED_RULES,INDICATORS,DEFAULT_INDICATOR_OPTIONS,INDICATOR_SETTINGS,calculateIndicator} from './indicators.js';
 import {useSelection,selectRule} from './signalSelection.js';
@@ -25,16 +25,17 @@ function Summary({result}){
        <td>{s.count?fmt(s.totalNetPct):'—'}</td><td>{fmt(s.profitFactor)}</td><td>{s.count?fmt(s.maxDrawdown):'—'}</td><td>{fmt(s.avgBars)}</td><td>{fmt(s.sharpe)}</td></tr>)}</tbody>
   </table></div>;
 }
-export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=true}){
+export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=true,preset,incomplete}){
   const active=useSelection();
-  const [id,pick]=useState(active?.id||'kalman');
-  const [settings,edit]=useState(()=>({...DEFAULT_INDICATOR_OPTIONS,...(active?{[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}:{})}));
-  const [exit,setExit]=useState(()=>strategyOptions(active?.strategy).exitMode),[side,setSide]=useState(()=>strategyOptions(active?.strategy).side);
-  const [inputs,setInputs]=useState(()=>strategyOptions(active?.strategy));
+  const initial=preset?{id:preset.indicator,parameters:preset.parameters,strategy:preset}:active;
+  const [id,pick]=useState(initial?.id||'kalman');
+  const [settings,edit]=useState(()=>({...DEFAULT_INDICATOR_OPTIONS,...(initial?{[initial.id]:{...DEFAULT_INDICATOR_OPTIONS[initial.id],...initial.parameters}}:{})}));
+  const [exit,setExit]=useState(()=>strategyOptions(initial?.strategy).exitMode),[side,setSide]=useState(()=>strategyOptions(initial?.strategy).side);
+  const [inputs,setInputs]=useState(()=>strategyOptions(initial?.strategy));
   const [raw,toggle]=useState(false);
   useEffect(()=>{
-    if(active){pick(active.id);edit(prev=>({...prev,[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}));const s=strategyOptions(active.strategy);setInputs(s);setExit(s.exitMode);setSide(s.side)}
-  },[active]);
+    if(active&&!preset){pick(active.id);edit(prev=>({...prev,[active.id]:{...DEFAULT_INDICATOR_OPTIONS[active.id],...active.parameters}}));const s=strategyOptions(active.strategy);setInputs(s);setExit(s.exitMode);setSide(s.side)}
+  },[active,preset]);
   const span=TF_MILLISECONDS[timeframe],params=settings[id]||{};
   const rule=ruleFor(id,params);
   const fixed=FIXED_RULES.includes(id);
@@ -67,9 +68,15 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
   const options={...inputs,exitMode:exit,side,span,split:inputs.split/100};
   const splitIndex=Math.floor(bars.length*options.split);
   const invalidFields=[...fields.filter(f=>!allowed(inputs,f)),...definitions.filter(f=>!allowed(params,f))];
-  const result=backtestSignal(bars,events,options);
+  const simulate=useMemo(()=>prepareBacktest(bars,events),[bars,events]);
+  const result=simulate(options);
   const s=result.summary;
-  const comparisons=timed?HOLDING_PERIODS.map(holding=>backtestSignal(bars,events,{...options,holding})):[];
+  const same=valid&&preset&&historySymbol===preset.pair&&timeframe===preset.tf&&(params.trigger||'price')==='price'&&id===preset.indicator&&exit===preset.exitMode&&side===preset.side&&
+    (!timed||+inputs.holding===preset.holding)&&(!bracket||(+inputs.stopPct===preset.stopPct&&+inputs.targetPct===preset.targetPct))&&+inputs.feePct===preset.feePct&&+inputs.slippagePct===preset.slippagePct&&
+    definitions.every(([k,,v])=>+(params[k]??v)===(preset.parameters[k]??v));
+  const stressed=same?simulate({...options,feePct:2*inputs.feePct,slippagePct:2*inputs.slippagePct}).summary:null;
+  const matches=same&&!incomplete&&s.count===preset.n&&Math.abs(s.totalNetPct-preset.net_pp)<1e-6&&Math.abs(stressed.totalNetPct-preset.stress_pp)<1e-6;
+  const comparisons=timed?HOLDING_PERIODS.map(holding=>simulate({...options,holding})):[];
   function apply(){
     const ids=JSON.parse(localStorage.getItem('crl-enabled-indicators')||'["ema"]');
     const all=JSON.parse(localStorage.getItem('crl-indicator-settings')||'{}');
@@ -86,6 +93,12 @@ export default function SignalLab({candles,timeframe,isDemo,historySymbol,ready=
     <div className="rule-heading"><strong>{isDemo?'Synthetic data · ':''}{historySymbol?historySymbol+' · ':''}{timeframe} · {bars.length.toLocaleString()} closed {historySymbol?'historical':'replay'} bars</strong>
       <button disabled={!valid||applied} onClick={apply}>{applied?'On chart':historySymbol?'Apply rule to charts':'Show signals on chart'}</button>
     </div>
+    {preset&&<p className="signal-context" role="status" data-testid="preset-check">
+      <strong>{!same?'Settings changed':incomplete?'Incomplete history':matches?'Matches notebook':'Different from notebook'}</strong>
+      {' · '}{preset.kind} · {preset.passed?'passed screen':'diagnostic only'} · expected {preset.n} closed trades, {fmt(preset.net_pp,' pp')} net, {fmt(preset.stress_pp,' pp')} at 2× costs.
+      {!preset.n&&<> No closed trades to assess.</>}
+      {same&&<> Research at 2× costs: {fmt(stressed.totalNetPct,' pp')}.</>}
+    </p>}
     <div className="signal-controls">
       <label>Indicator<select aria-label="Backtest signal" value={id} onChange={e=>{const v=e.target.value;pick(v);if(FIXED_RULES.includes(v)){setSide("long");setExit("opposite")}}}>
         {menu}

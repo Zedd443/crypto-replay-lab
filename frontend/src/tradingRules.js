@@ -16,6 +16,14 @@ function add(ids,type,description,url,mode='Adaptation',cut=0){
     rules[id]={type,description,url,mode,cut};
   }
 }
+const dep='https://doi.org/10.1016/j.iref.2024.05.003';
+add('paperOBV','event','BUY when the fast OBV average crosses above its slow average. SELL on reverse. Fast period is one fifth of slow. Local parameter adaptation of Appendix B.6.',dep);
+add('paperChannel','event','BUY or SELL when close breaks a prior narrow closing-price channel. Maximum channel width is configurable. Appendix B.5 adaptation.',dep);
+add('paperBandMA','event','BUY crossing above SMA plus the percentage buffer. SELL crossing below SMA minus the buffer. Fixed-band adaptation, not the paper’s adjustable algorithm.','https://doi.org/10.1080/13504851.2024.2394211');
+add('redditBB','event','BUY on close at or above upper Bollinger Band. SELL at or below lower band. Published 42/2.5 defaults. Source uses TP 3%, SL 1.5% and about 18h limit.','https://www.reddit.com/r/algotrading/comments/1lka4qh/simple_bollinger_band_breakout_strategy_75_year/');
+add('redditVWAP','event','BUY/SELL on BB breakout or six consecutive closes above/below UTC VWAP with ADX 5 above threshold and RSI 5 above 55/below 45. Source uses additional exits; local variant.','https://www.reddit.com/r/algotrading/comments/1lmrjl6/updated_bollinger_band_vwap_breakout_strategy/');
+add('ftTema','event','BUY when RSI 14 recovers above 30 and TEMA 9 rises below or at the 20-bar typical-price mean. SELL when RSI crosses above 70 with falling TEMA above the mean. Positive volume required.','https://github.com/freqtrade/freqtrade/blob/develop/freqtrade/templates/sample_strategy.py');
+add('qpExtremes','event','BUY at a 10-bar closing high or low. SELL after the close leaves both extremes. Adapted from daily BTC research.','https://quantpedia.com/trend-following-and-mean-reversion-in-bitcoin/');
 add('dcTrend','event','BUY above the previous 20 highs and EMA 200. SELL below the previous 10 lows. Signal adaptation only, without ATR sizing, trailing stop or equity circuit breaker.','https://www.reddit.com/r/algotrading/comments/1ygwqla/10k_637k_537_i_built_and_backtested_a_bitcoin/');
 add('goldenCross','event','BUY on SMA 50 crossing above SMA 200. SELL on the reverse. Intraday adaptation of a daily benchmark.','https://www.reddit.com/r/algotradingcrypto/comments/1vgcrw2/i_backtested_the_golden_cross_on_7_years_of/');
 add('ft001','event','BUY on EMA 20 crossing above EMA 50 with bullish Heikin Ashi close above EMA 20. SELL on EMA 50 crossing above EMA 100 with bearish HA close below EMA 20. Signal adaptation only, without original order, ROI or profit-only exits.','https://github.com/freqtrade/freqtrade-strategies/blob/main/user_data/strategies/Strategy001.py');

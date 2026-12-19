@@ -18,8 +18,8 @@ function fixture(count){
 }
 const bars=fixture(750);
 test('each study has an explicit traceable rule with causal closed signals',()=>{
- assert.equal(SIGNALS.length,119);
- assert.equal(new Set(SIGNALS.map(s=>s.id)).size,119);
+ assert.equal(SIGNALS.length,126);
+ assert.equal(new Set(SIGNALS.map(s=>s.id)).size,126);
  for(const {id,url,description} of SIGNALS){
    assert.match(url,/^https:/);
    assert.match(description,/BUY/);
@@ -105,4 +105,20 @@ test('source benchmarks respect prior channel highs, warm-up and signal directio
    assert.ok(events.length>0,id);
    assert.deepEqual(signalsFor(id,bars.slice(0,300),{},step),events.filter(m=>m.time<=300*60));
  }
+});
+test('10-bar extremes enter on lows, hold repeated lows, then exit inside the range',()=>{
+ const rows=[10,11,12,13,14,15,16,17,18,9,8,11,20,19].map((close,i)=>({...bars[i],close}));
+ const decisions=p=>signalsFor('qpExtremes',rows,p,step).map(m=>[m.time,m.text]);
+ const at=i=>rows[i].time/1000;
+ assert.deepEqual(decisions({}),[[at(9),'BUY'],[at(11),'SELL'],[at(12),'BUY'],[at(13),'SELL']]);
+ assert.deepEqual(decisions({control:true}),[[at(12),'BUY'],[at(13),'SELL']]);
+});
+test('TEMA gate filters RSI recoveries and requires actual volume',()=>{
+ const rows=fixture(5000);
+ const events=signalsFor('ftTema',rows,{},step);
+ const control=signalsFor('ftTema',rows,{control:true},step);
+ assert.ok(events.some(m=>m.text==='BUY'));
+ assert.ok(events.length<control.length);
+ assert.deepEqual(control.filter(m=>m.text==='SELL'),events.filter(m=>m.text==='SELL'));
+ assert.deepEqual(signalsFor('ftTema',rows.map(b=>({...b,volume:0})),{},step),[]);
 });

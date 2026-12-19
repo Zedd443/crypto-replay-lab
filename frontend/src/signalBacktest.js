@@ -10,19 +10,27 @@ const wilson=(wins,n,z=1.96)=>{
   const half=z*Math.sqrt((p*(1-p)+z*z/(4*n))/n)/den;
   return [100*Math.max(0,middle-half),100*Math.min(1,middle+half)];
 };
-export function backtestSignal(candles,markerEvents,{holding=5,feePct=.05,slippagePct=0,
-  stopPct=0,targetPct=0,side='both',split=.7,exitMode,span}={}){
+export function backtestSignal(candles,markerEvents,options){
+  return prepareBacktest(candles,markerEvents)(options);
+}
+// Reuse the closed-bar snapshot and decision map across execution settings.
+export function prepareBacktest(candles,markerEvents){
   const closedCandles=candles.filter(c=>c.complete);
+  const events=new Map();
+  for(const m of markerEvents){
+    const dir=m.position==='belowBar'?1:m.position==='aboveBar'?-1:0;
+    events.set(m.time,events.has(m.time)&&events.get(m.time)!==dir?0:dir);
+  }
+  return options=>simulate(closedCandles,events,options);
+}
+function simulate(closedCandles,events,{holding=5,feePct=.05,slippagePct=0,
+  stopPct=0,targetPct=0,side='both',split=.7,exitMode,span,metricsOnly=false}={}){
   const fee=Number(feePct)/100,slip=Number(slippagePct)/100;
   const amount=Math.max(1,Math.floor(Number(holding)||1));
   const exitModel=exitMode||(stopPct>0&&targetPct>0?'tp-sl':'time');
   const brackets=exitModel==='tp-sl'||exitModel==='bracket';
   const timed=exitModel==='time'||exitModel==='tp-sl';
-  const trades=[],events=new Map();
-  for(const m of markerEvents){
-    const dir=m.position==='belowBar'?1:m.position==='aboveBar'?-1:0;
-    events.set(m.time,events.has(m.time)&&events.get(m.time)!==dir?0:dir);
-  }
+  const trades=[];
   let position=null,pending=0,skipped=0,gaps=0;
   const qualifies=d=>d&&(side==='both'||side===(d>0?'long':'short'));
   const width=span||closedCandles[1]?.time-closedCandles[0]?.time;
@@ -70,6 +78,8 @@ export function backtestSignal(candles,markerEvents,{holding=5,feePct=.05,slippa
   }
   const last=events.get(closedCandles.at(-1)?.time/1000);
   pending=Number(!!position||!!qualifies(last));
+  // The offline runner derives its daily statistics directly from the same fills.
+  if(metricsOnly)return {trades,open:position,gaps};
   const summarize=list=>{
     const wins=list.filter(t=>t.netPct>0),losses=list.filter(t=>t.netPct<0);
     const returns=list.map(t=>t.netPct),sum=returns.reduce((a,b)=>a+b,0);

@@ -78,7 +78,7 @@ test('study decision rules and noise ratio travel between Research and Replay',a
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/#/research');
  const select=page.getByLabel('Backtest signal');
- await expect(select.locator('option')).toHaveCount(119);
+ await expect(select.locator('option')).toHaveCount(126);
  await select.selectOption('kalman');
  await page.getByLabel('Noise ratio Q/R').fill('0.19');
  await page.getByLabel('Kalman rule').selectOption('aligned');
@@ -201,4 +201,35 @@ test('Research strategy settings transfer to chart and edits return to Research'
  await page.locator('[href="#/research"]').click();
  await expect(page.getByLabel('Holding period',{exact:true})).toHaveValue('20');
  await expect(page.getByLabel('Signal direction')).toHaveValue('long');
+});
+
+test('Research imports optimizer results and checks fills independently of the stored report',async({page})=>{
+ const pair='BTCUSDT',start=Date.parse('2025-01-01'),end=start+86400000;
+ const metadata={id:'futures:BTCUSDT:fixture',symbol:pair,base_ms:60000,local_current:true,is_demo:0,partition_count:1};
+ await page.goto('/#/research');
+ await expect(page.getByLabel('Research dataset')).toBeVisible();
+ await page.route('**/api/datasets',async route=>{
+   const r=await route.fetch();await route.fulfill({json:[...await r.json(),metadata]});
+ });
+ await page.route('**/api/research/history?**',async route=>{
+   const candles=Array.from({length:24},(_,i)=>({time:start+i*3600000,open:10,close:10,high:11,low:9,volume:5,complete:true}));
+   await route.fulfill({json:{dataset_id:metadata.id,symbol:pair,first_ms:start,end_ms:end,base_ms:60000,
+      timeframe:'1h',start,end,candles,expected:24,missing:0}});
+ });
+ await page.getByRole('button',{name:'Refresh datasets'}).click();
+ await expect(page.getByLabel('Research dataset')).toHaveValue(metadata.id);
+ const preset={kind:'Benchmark',passed:false,pair,indicator:'sma',minutes:60,start:'2025-01-01',through:'2025-01-01',
+    side:'long',parameters:{length:20},holding:5,exitMode:'opposite',n:0,feePct:.05,slippagePct:.01,net_pp:0,stress_pp:0};
+ const payload={version:1,candidates:[preset,{...preset,n:1}]};
+ await page.getByLabel('Optimizer JSON file').setInputFiles({name:'research_presets.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
+ for(const [index,label] of ['Matches notebook','Different from notebook'].entries()){
+   await page.getByLabel('Optimizer candidate').selectOption(String(index));
+   await expect(page.getByLabel('Research from UTC')).toBeDisabled();
+   await page.getByRole('button',{name:'Load history'}).click();
+   await expect(page.getByTestId('preset-check')).toContainText(label);
+ }
+ await page.getByLabel('Fee % per side',{exact:true}).fill('0.1');
+ await expect(page.getByTestId('preset-check')).toContainText('Settings changed');
+ await page.getByRole('button',{name:'Clear preset'}).click();
+ await expect(page.getByLabel('Research from UTC')).toBeEnabled();
 });

@@ -1,7 +1,15 @@
 import {studies,studyValues} from './studies.js';
 // All calculations read the visible prefix at or before the plotted candle.
-export const FIXED_RULES=['dcTrend','goldenCross','ft001'];
+export const EXTERNAL_RULES=['paperOBV','paperChannel','paperBandMA','redditBB','redditVWAP'];
+export const FIXED_RULES=['dcTrend','goldenCross','ft001','ftTema','qpExtremes'];
 export const INDICATORS = [
+  ['paperOBV','Deprez · OBV moving averages','marker','Source rules'],
+  ['paperChannel','Deprez · Narrow channel breakout','marker','Source rules'],
+  ['paperBandMA','Banded MA · cost filter','marker','Source rules'],
+  ['redditBB','Community · Bollinger breakout','marker','Source rules'],
+  ['redditVWAP','Community · BB + VWAP momentum','marker','Source rules'],
+  ['ftTema','Freqtrade · RSI + TEMA guard','marker','Source rules'],
+  ['qpExtremes','QuantPedia · 10-bar extremes','marker','Source rules'],
   ['dcTrend','Donchian 20/10 + EMA 200','marker','Source rules'],
   ['goldenCross','SMA 50/200 cross','marker','Source rules'],
   ['ft001','Freqtrade 001 · EMA + Heikin Ashi','marker','Source rules'],
@@ -17,6 +25,11 @@ export const INDICATORS = [
 ];
 
 export const INDICATOR_SETTINGS={
+  paperOBV:[['length','Slow OBV MA period',50,10,200]],
+  paperChannel:[['length','Channel bars',20,5,100],['threshold','Maximum channel width %',3,.25,20]],
+  paperBandMA:[['length','SMA period',20,5,200],['threshold','Buffer %',1,0,10]],
+  redditBB:[['length','Bollinger period',42,10,100],['deviation','Standard deviations',2.5,.5,5]],
+  redditVWAP:[['length','Bollinger period',42,10,100],['deviation','Standard deviations',2.5,.5,5],['threshold','ADX minimum',45,10,60]],
   ...Object.fromEntries(Object.values(studies).map(s=>[s.id,[['length','Period',s.length,10,100]]])),
   kalman:[['length','Filter window (bars)',20,10,100],['ratio','Noise ratio Q/R',.05,.0001,10]],
   sma:[['length','Period',20,2,400]],ema:[['length','Period',50,2,400]],
@@ -135,6 +148,32 @@ function displacements(candles,length=14,threshold=1.2){
 // Orders use actual next opens, never synthetic Heikin Ashi prices.
 function sourceSignals(id,bars,control){
   const close=bars.map(b=>b.close), signals=[];
+  if(id==='ftTema'){
+    const e1=ema(close,9),e2=ema(e1,9),e3=ema(e2,9);
+    const tema=e3.map((v,i)=>v===null?null:3*(e1[i]-e2[i])+v);
+    const mid=rolling(bars.map(b=>(b.high+b.low+b.close)/3),20,mean);
+    const rsi=new Map(calculateIndicator('rsi',bars,{length:14}).series[0].points.map(x=>[x.time,x.value]));
+    for(let i=1;i<bars.length;i++){
+      const b=bars[i],prev=rsi.get(bars[i-1].time/1000),now=rsi.get(b.time/1000);
+      if(!b.complete||b.volume<=0||!Number.isFinite(tema[i-1])||!Number.isFinite(prev)||!Number.isFinite(now))continue;
+      const buy=prev<=30&&now>30&&(control||(tema[i]<=mid[i]&&tema[i]>tema[i-1]));
+      const sell=prev<=70&&now>70&&tema[i]>mid[i]&&tema[i]<tema[i-1];
+      if(buy!==sell)signals.push(marker(b,buy,buy?'BUY':'SELL'));
+    }
+    return {markers:signals};
+  }
+  if(id==='qpExtremes'){
+    // Hold while at a rolling closing-price extreme. Equal values count once.
+    let active=false;
+    for(let i=9;i<bars.length;i++){
+      if(!bars[i].complete)continue;
+      const window=close.slice(i-9,i+1);
+      const hold=close[i]===Math.max(...window)||(!control&&close[i]===Math.min(...window));
+      if(hold!==active)signals.push(marker(bars[i],hold,hold?'BUY':'SELL'));
+      active=hold;
+    }
+    return {markers:signals};
+  }
   const dc=id==='dcTrend', ft=id==='ft001';
   const slow=dc?ema(close,200):ft?ema(close,50):rolling(close,200,mean);
   const fast=dc?null:ft?ema(close,20):control?close:rolling(close,50,mean);
@@ -162,6 +201,58 @@ function sourceSignals(id,bars,control){
   return {markers:signals};
 }
 
+// Source-derived hypotheses. The community VWAP is explicitly a UTC-day
+// session VWAP; the published post did not specify its reset convention.
+function externalSignals(id,bars,p){
+  const close=bars.map(b=>b.close),out=[];
+  const meanLine=rolling(close,p.length,mean);
+  let a,b,adx,rsi,vwap;
+  if(id==='paperOBV'){
+    let total=0;
+    const obv=close.map((c,i)=>i?(total+=Math.sign(c-close[i-1])*bars[i].volume):0);
+    a=rolling(obv,Math.max(2,Math.round(p.length/5)),mean);b=rolling(obv,p.length,mean);
+  }
+  if(id==='redditBB'||id==='redditVWAP'){
+    a=rolling(close,p.length,(w,i)=>Math.sqrt(mean(w.map(c=>(c-meanLine[i])**2))));
+    if(id==='redditVWAP'){
+      const line=id=>new Map(calculateIndicator(id,bars,{length:5}).series[0].points.map(q=>[q.time,q.value]));
+      adx=line('adx');rsi=line('rsi');
+      let day=-1,v=0,pv=0;
+      vwap=bars.map(c=>{const d=Math.floor(c.time/86400000);if(d!==day){day=d;v=0;pv=0}
+        v+=c.volume;pv+=c.volume*(c.high+c.low+c.close)/3;return v?pv/v:null});
+    }
+  }
+  for(let i=1;i<bars.length;i++){
+    if(!bars[i].complete)continue;
+    const c=close[i];let buy=false,sell=false;
+    if(id==='paperOBV'){
+      if(!Number.isFinite(b[i])||!Number.isFinite(b[i-1]))continue;
+      buy=a[i-1]<=b[i-1]&&a[i]>b[i];sell=a[i-1]>=b[i-1]&&a[i]<b[i];
+    }else if(id==='paperChannel'){
+      if(i<p.length)continue;
+      const w=close.slice(i-p.length,i),hi=Math.max(...w),lo=Math.min(...w);
+      if(!p.control&&100*(hi-lo)/hi>p.threshold)continue;
+      buy=c>hi;sell=c<lo;
+    }else if(id==='paperBandMA'){
+      if(!Number.isFinite(meanLine[i])||!Number.isFinite(meanLine[i-1]))continue;
+      const k=p.control?0:p.threshold/100;
+      buy=close[i-1]<=meanLine[i-1]*(1+k)&&c>meanLine[i]*(1+k);
+      sell=close[i-1]>=meanLine[i-1]*(1-k)&&c<meanLine[i]*(1-k);
+    }else{
+      if(!Number.isFinite(a[i])||a[i]===0)continue;
+      buy=c>=meanLine[i]+p.deviation*a[i];sell=c<=meanLine[i]-p.deviation*a[i];
+      if(id==='redditVWAP'&&!p.control&&i>=5){
+        const w=vwap.slice(i-5,i+1),up=w.every((v,j)=>Number.isFinite(v)&&close[i-5+j]>v),down=w.every((v,j)=>Number.isFinite(v)&&close[i-5+j]<v);
+        const t=bars[i].time/1000;
+        buy=buy||(up&&adx.get(t)>p.threshold&&rsi.get(t)>55);
+        sell=sell||(down&&adx.get(t)>p.threshold&&rsi.get(t)<45);
+      }
+    }
+    if(buy!==sell)out.push(marker(bars[i],buy,buy?'BUY':'SELL'));
+  }
+  return {markers:out};
+}
+
 export function calculateIndicator(id,candles,options={}){
   if(FIXED_RULES.includes(id))return sourceSignals(id,candles,options.control===true);
   const defaults=DEFAULT_INDICATOR_OPTIONS[id]||{};
@@ -171,6 +262,7 @@ export function calculateIndicator(id,candles,options={}){
     p[key]=Number.isFinite(val)?Math.min(max,Math.max(min,val)):base;
     if(!['deviation','minGap','threshold','ratio'].includes(key))p[key]=Math.round(p[key]);
   }
+  if(EXTERNAL_RULES.includes(id))return externalSignals(id,candles,p);
   if(id==='bos')return {markers:structure(candles,p.pivot)};
   if(id==='fvg')return {markers:gaps(candles,p.minGap)};
   if(id==='sweep')return {markers:pivotSweeps(candles,p.pivot)};

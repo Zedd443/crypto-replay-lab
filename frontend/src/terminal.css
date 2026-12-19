@@ -280,3 +280,7 @@
 .app .chart-strategy-controls label{min-width:0}
 .app .chart-strategy-controls :is(input,select){width:100%;max-width:none!important;min-width:0}
 .app .chart-strategy-controls small{grid-column:1/-1}
+.app .optimizer-import{display:flex;flex:1 1 100%;min-width:0;gap:8px;flex-wrap:wrap}
+.app .optimizer-import select{flex:3 1 320px;min-width:0;max-width:100%}
+.app .optimizer-import input{flex:1 1 160px;min-width:0}
+.app .research-catalog input[hidden]{display:none}
